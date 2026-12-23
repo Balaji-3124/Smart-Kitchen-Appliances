@@ -1,0 +1,209 @@
+
+@import "tailwindcss";
+
+/* SMART KITCHEN DESIGN SYSTEM */
+
+:root {
+  /* Brand */
+  --brand: #E85629;
+  --brand-hover: #C9431C;
+
+  /* Background */
+  --background: #FAF7EF;
+  --surface: #FFFFFF;
+  --surface-secondary: #F0E9DB;
+
+  /* Text */
+  --foreground: #202120;
+  --text-secondary: #66665F;
+  --text-muted: #99978F;
+
+  /* Borders */
+  --border: #EAE5DA;
+
+  /* Effects */
+  --shadow: 0 12px 35px rgba(0, 0, 0, 0.12);
+}
+
+@theme inline {
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-secondary: var(--surface-secondary);
+
+  --color-foreground: var(--foreground);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+
+  --color-border: var(--border);
+}
+
+/* GLOBAL */
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+button,
+a {
+  cursor: pointer;
+}
+
+/* ROBOT */
+
+.robot-float {
+  animation: robotFloat 3s ease-in-out infinite;
+}
+
+@keyframes robotFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-12px);
+  }
+}
+
+/* DROPDOWN ANIMATIONS */
+
+.header-pop-in {
+  animation: headerFadeIn 220ms ease-out both;
+}
+
+.header-pop-out {
+  animation: headerFadeOut 220ms ease-in both;
+  pointer-events: none;
+}
+
+@keyframes headerFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes headerFadeOut {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+/* ACCESSIBILITY */
+
+@media (prefers-reduced-motion: reduce) {
+  .header-pop-in,
+  .header-pop-out,
+  .robot-float {
+    animation: none;
+  }
+
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+
+/* HERO LEFT CONTENT */
+.hero-copy-enter {
+  animation: hero-copy-enter 0.9s ease-out both;
+}
+
+@keyframes hero-copy-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-35px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* KIKO ENTERS FROM RIGHT */
+.kiko-enter {
+  opacity: 0;
+  transform: translateX(100px) scale(0.85);
+  animation: kiko-enter 1.3s cubic-bezier(0.22, 1, 0.36, 1) 0.2s forwards;
+}
+
+@keyframes kiko-enter {
+  0% {
+    opacity: 0;
+    transform: translateX(100px) scale(0.85);
+  }
+  70% {
+    opacity: 1;
+    transform: translateX(-8px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+/* WELCOME MESSAGE */
+.kiko-greeting {
+  opacity: 0;
+  animation: kiko-message 0.7s ease-out 1.5s forwards;
+}
+
+/* HELP QUESTION */
+.kiko-question {
+  opacity: 0;
+  animation: kiko-message 0.7s ease-out 2.4s forwards;
+}
+
+/* CHAT BUTTON */
+.kiko-chat-button {
+  opacity: 0;
+  animation: kiko-message 0.7s ease-out 3.2s forwards;
+}
+
+@keyframes kiko-message {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ACCESSIBILITY */
+@media (prefers-reduced-motion: reduce) {
+  .hero-copy-enter,
+  .kiko-enter,
+  .kiko-greeting,
+  .kiko-question,
+  .kiko-chat-button {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}
