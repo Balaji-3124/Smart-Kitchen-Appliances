@@ -1,0 +1,248 @@
+
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.contrib.auth.tokens import default_token_generator
+from django.core.mail import send_mail
+from django.utils.encoding import force_bytes
+from django.utils.http import (
+    urlsafe_base64_encode,
+    urlsafe_base64_decode,
+)
+
+from rest_framework import generics, status
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework_simplejwt.views import TokenViewBase
+from rest_framework_simplejwt.token_blacklist.models import (
+    OutstandingToken,
+    BlacklistedToken,
+)
+
+from .models import CustomerProfile
+from .serializers import (
+    CustomerRegistrationSerializer,
+    CustomerProfileSerializer,
+    EmailTokenObtainPairSerializer,
+    GoogleLoginSerializer,
+    ForgotPasswordSerializer,
+    ResetPasswordSerializer,
+    ChangePasswordSerializer,
+)
+
+
+User = get_user_model()
+
+
+def blacklist_user_tokens(user):
+    outstanding_tokens = OutstandingToken.objects.filter(
+        user=user
+    )
+
+    for token_obj in outstanding_tokens:
+        BlacklistedToken.objects.get_or_create(
+            token=token_obj
+        )
+
+
+class CustomerRegistrationView(generics.CreateAPIView):
+
+    serializer_class = CustomerRegistrationSerializer
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "account_registration"
+
+    def perform_create(self, serializer):
+        user = serializer.save()
+
+        send_mail(
+            subject="Welcome to Smart Kitchen Appliances!",
+            message=(
+                f"Hi {user.first_name},\n\n"
+                "Thank you for joining Smart Kitchen Appliances!\n\n"
+                "We're happy to have you as part of our community.\n\n"
+                "Explore smart kitchen appliances, discover "
+                "useful buying guides, and find the right "
+                "products for your kitchen.\n\n"
+                "Best regards,\n"
+                "Smart Kitchen Appliances Team"
+            ),
+            from_email=None,
+            recipient_list=[user.email],
+            fail_silently=True,
+        )
+
+
+class EmailLoginView(TokenViewBase):
+
+    serializer_class = EmailTokenObtainPairSerializer
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "account_login"
+
+
+class GoogleLoginView(generics.GenericAPIView):
+
+    serializer_class = GoogleLoginSerializer
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "account_google_login"
+
+    def post(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        return Response(
+            serializer.validated_data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class CustomerProfileView(generics.RetrieveUpdateAPIView):
+
+    serializer_class = CustomerProfileSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_object(self):
+        profile, created = CustomerProfile.objects.get_or_create(
+            user=self.request.user
+        )
+        return profile
+
+
+class ChangePasswordView(generics.GenericAPIView):
+
+    serializer_class = ChangePasswordSerializer
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password_change"
+
+    def post(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        request.user.set_password(
+            serializer.validated_data["new_password"]
+        )
+        request.user.save(update_fields=["password"])
+
+        blacklist_user_tokens(request.user)
+
+        return Response(
+            {
+                "message": (
+                    "Password changed successfully. "
+                    "Please log in again."
+                )
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class ForgotPasswordView(generics.GenericAPIView):
+
+    serializer_class = ForgotPasswordSerializer
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password_reset"
+
+    def post(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        email = serializer.validated_data["email"]
+
+        user = User.objects.filter(
+            email__iexact=email,
+            is_active=True,
+        ).first()
+
+        if user:
+            uid = urlsafe_base64_encode(
+                force_bytes(user.pk)
+            )
+
+            token = default_token_generator.make_token(user)
+
+            frontend_url = settings.FRONTEND_BASE_URL.rstrip("/")
+
+            reset_url = (
+                f"{frontend_url}/reset-password/{uid}/{token}/"
+            )
+
+            send_mail(
+                subject="Reset Your Smart Kitchen Account Password",
+                message=(
+                    f"Hello {user.first_name},\n\n"
+                    "Use the link below to reset your password:\n\n"
+                    f"{reset_url}\n\n"
+                    "If you did not request this, ignore this email."
+                ),
+                from_email=None,
+                recipient_list=[user.email],
+                fail_silently=True,
+            )
+
+        return Response(
+            {
+                "message": (
+                    "If an account exists with this email, "
+                    "a password reset link has been sent."
+                )
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class ResetPasswordView(generics.GenericAPIView):
+
+    serializer_class = ResetPasswordSerializer
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password_reset"
+
+    def post(self, request, uidb64, token):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            uid = urlsafe_base64_decode(uidb64).decode()
+
+            user = User.objects.get(
+                pk=uid,
+                is_active=True,
+            )
+
+        except (
+            TypeError,
+            ValueError,
+            OverflowError,
+            User.DoesNotExist,
+        ):
+            return Response(
+                {"error": "Invalid or expired reset link."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not default_token_generator.check_token(user, token):
+            return Response(
+                {"error": "Invalid or expired reset link."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        user.set_password(
+            serializer.validated_data["new_password"]
+        )
+        user.save(update_fields=["password"])
+
+        blacklist_user_tokens(user)
+
+        return Response(
+            {
+                "message": (
+                    "Password reset successfully. "
+                    "Please log in with your new password."
+                )
+            },
+            status=status.HTTP_200_OK,
+        )

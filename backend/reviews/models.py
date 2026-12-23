@@ -2,6 +2,8 @@
 from django.db import models
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db.models.functions import Lower
+from django.conf import settings
+from django.db.models import Q
 
 class ProductReview(models.Model):
 
@@ -15,6 +17,13 @@ class ProductReview(models.Model):
         "catalog.Product",
         on_delete=models.CASCADE,
         related_name="reviews",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="product_reviews",
+        null=True,
+        blank=True,
     )
 
     reviewer_name = models.CharField(max_length=100)
@@ -49,9 +58,9 @@ class ProductReview(models.Model):
 
         constraints = [
             models.UniqueConstraint(
-                "product",
-                Lower("reviewer_email"),
-                name="unique_review_per_product_email",
+                fields=["product", "user"],
+                condition=Q(user__isnull=False),
+                name="unique_review_per_product_user",
             ),
         ]
 

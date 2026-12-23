@@ -4,6 +4,7 @@ from rest_framework.throttling import AnonRateThrottle
 
 from .models import ContactInquiry
 from .serializers import ContactInquirySerializer
+from .emails import send_contact_inquiry_emails
 
 
 class ContactInquiryThrottle(AnonRateThrottle):
@@ -17,3 +18,8 @@ class ContactInquiryCreateView(generics.CreateAPIView):
     serializer_class = ContactInquirySerializer
 
     throttle_classes = [ContactInquiryThrottle]
+
+    def perform_create(self, serializer):
+        inquiry = serializer.save()
+
+        send_contact_inquiry_emails(inquiry)

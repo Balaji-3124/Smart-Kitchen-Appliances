@@ -3,7 +3,11 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from .models import NewsletterSubscriber
-from .views import NewsletterSubscribeView, NewsletterUnsubscribeView
+from .views import (
+    NewsletterSubscribeView,
+    NewsletterUnsubscribeView,
+    generate_unsubscribe_token,
+)
 
 
 class NewsletterAPITestCase(TestCase):
@@ -53,6 +57,7 @@ class NewsletterAPITestCase(TestCase):
         )
 
         self.assertEqual(response.status_code, 201)
+
         self.assertTrue(
             NewsletterSubscriber.objects.filter(
                 email=self.email,
@@ -73,6 +78,7 @@ class NewsletterAPITestCase(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
+
         self.assertEqual(
             response.data["message"],
             "This email is already subscribed.",
@@ -124,9 +130,11 @@ class NewsletterAPITestCase(TestCase):
             is_active=True,
         )
 
+        token = generate_unsubscribe_token(self.email)
+
         response = self.client.post(
             self.unsubscribe_url,
-            {"email": self.email},
+            {"token": token},
             format="json",
         )
 
@@ -144,31 +152,47 @@ class NewsletterAPITestCase(TestCase):
             is_active=False,
         )
 
+        token = generate_unsubscribe_token(self.email)
+
         response = self.client.post(
             self.unsubscribe_url,
-            {"email": self.email},
+            {"token": token},
             format="json",
         )
 
         self.assertEqual(response.status_code, 200)
+
         self.assertEqual(
             response.data["message"],
             "Email is already unsubscribed.",
         )
 
     def test_unsubscribe_unknown_email(self):
+        token = generate_unsubscribe_token(
+            "unknown@example.com"
+        )
+
         response = self.client.post(
             self.unsubscribe_url,
-            {"email": "unknown@example.com"},
+            {"token": token},
             format="json",
         )
 
         self.assertEqual(response.status_code, 404)
 
-    def test_unsubscribe_without_email(self):
+    def test_unsubscribe_without_token(self):
         response = self.client.post(
             self.unsubscribe_url,
             {},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_unsubscribe_with_invalid_token(self):
+        response = self.client.post(
+            self.unsubscribe_url,
+            {"token": "invalid-token"},
             format="json",
         )
 

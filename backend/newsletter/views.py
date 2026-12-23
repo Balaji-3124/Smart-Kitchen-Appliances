@@ -1,3 +1,6 @@
+
+from django.core import signing
+
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
@@ -9,6 +12,14 @@ from .serializers import NewsletterSubscribeSerializer
 
 class NewsletterThrottle(AnonRateThrottle):
     scope = "newsletter"
+
+
+# Generate a secure unsubscribe token
+def generate_unsubscribe_token(email):
+    return signing.dumps(
+        {"email": email.strip().lower()},
+        salt="newsletter.unsubscribe"
+    )
 
 
 class NewsletterSubscribeView(generics.GenericAPIView):
@@ -52,25 +63,37 @@ class NewsletterSubscribeView(generics.GenericAPIView):
 
 
 class NewsletterUnsubscribeView(generics.GenericAPIView):
-    serializer_class = NewsletterSubscribeSerializer
     permission_classes = [AllowAny]
     throttle_classes = [NewsletterThrottle]
 
     def post(self, request):
-        email = request.data.get("email", "")
-        email = email.strip().lower() if isinstance(email, str) else ""
+        token = request.data.get("token", "")
 
-        if not email:
+        if not isinstance(token, str) or not token:
             return Response(
-                {"error": "Email is required."},
+                {"error": "Valid unsubscribe token is required."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            data = signing.loads(
+                token,
+                salt="newsletter.unsubscribe"
+            )
+            email = data["email"]
+
+        except (signing.BadSignature, KeyError, TypeError):
+            return Response(
+                {"error": "Invalid unsubscribe token."},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
         try:
             subscriber = NewsletterSubscriber.objects.get(email=email)
+
         except NewsletterSubscriber.DoesNotExist:
             return Response(
-                {"message": "Email is not subscribed."},
+                {"message": "Subscription not found."},
                 status=status.HTTP_404_NOT_FOUND
             )
 
