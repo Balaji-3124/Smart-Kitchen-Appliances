@@ -1,5 +1,5 @@
-
 from rest_framework import generics, filters
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 
 from .models import (
@@ -55,12 +55,30 @@ class BlogListView(generics.ListAPIView):
     ordering = ["-published_at"]
 
     def get_queryset(self):
-        return BlogPost.objects.filter(
+        queryset = BlogPost.objects.filter(
             status="published",
             category__is_active=True,
         ).select_related(
             "category"
         )
+
+        is_featured = self.request.query_params.get(
+            "is_featured"
+        )
+
+        if is_featured is not None:
+            value = is_featured.strip().lower()
+
+            if value not in ("true", "false"):
+                raise ValidationError({
+                    "is_featured": "Use true or false."
+                })
+
+            queryset = queryset.filter(
+                is_featured=(value == "true")
+            )
+
+        return queryset
 
 
 class FeaturedBlogListView(BlogListView):
@@ -137,7 +155,6 @@ class StaticPageDetailView(generics.RetrieveAPIView):
 
 
 class FAQListView(generics.ListAPIView):
-
     serializer_class = FAQSerializer
     permission_classes = [AllowAny]
 
@@ -157,9 +174,13 @@ class FAQListView(generics.ListAPIView):
         "created_at",
     ]
 
-    ordering = ["display_order", "created_at"]
+    ordering = [
+        "display_order",
+        "created_at",
+    ]
 
     def get_queryset(self):
         return FAQ.objects.filter(
             is_active=True
         )
+        
