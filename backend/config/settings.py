@@ -1,13 +1,12 @@
-
 """
 Django settings for config project.
 """
 
 from pathlib import Path
 from datetime import timedelta
+import os
 
 from dotenv import load_dotenv
-import os
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -83,7 +82,6 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 
-
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
@@ -98,7 +96,6 @@ TEMPLATES = [
         },
     },
 ]
-
 
 WSGI_APPLICATION = "config.wsgi.application"
 
@@ -138,7 +135,6 @@ AUTH_PASSWORD_VALIDATORS = [
     },
 ]
 
-
 PASSWORD_HASHERS = [
     "django.contrib.auth.hashers.PBKDF2PasswordHasher",
     "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher",
@@ -148,18 +144,14 @@ PASSWORD_HASHERS = [
 # INTERNATIONALIZATION
 
 LANGUAGE_CODE = "en-us"
-
 TIME_ZONE = "UTC"
-
 USE_I18N = True
-
 USE_TZ = True
 
 
 # STATIC FILES
 
 STATIC_URL = "/static/"
-
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
 
@@ -181,17 +173,16 @@ CONTACT_NOTIFICATION_EMAIL = os.getenv(
 ).strip()
 
 EMAIL_HOST = os.getenv("EMAIL_HOST", "")
-
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 
 EMAIL_USE_TLS = os.getenv(
-    "EMAIL_USE_TLS",
-    "True"
+    "EMAIL_USE_TLS", "True"
 ).lower() in ("true", "1", "yes")
 
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
-
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+
+EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "15"))
 
 
 # CORS
@@ -227,7 +218,6 @@ CLOUDINARY_STORAGE = {
     "SECURE": True,
 }
 
-
 DEFAULT_AVATAR_URL = os.getenv("DEFAULT_AVATAR_URL", "")
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 
@@ -235,11 +225,10 @@ STORAGES = {
     "default": {
         "BACKEND": "cloudinary_storage.storage.MediaCloudinaryStorage",
     },
-"staticfiles": {
-    "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
-},
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
 }
-
 
 MEDIA_URL = "/media/"
 
@@ -296,25 +285,17 @@ SIMPLE_JWT = {
 # PRODUCTION SECURITY
 
 if not DEBUG:
-
     SECURE_PROXY_SSL_HEADER = (
         "HTTP_X_FORWARDED_PROTO",
         "https",
     )
 
     SECURE_SSL_REDIRECT = True
-
     SESSION_COOKIE_SECURE = True
-
     CSRF_COOKIE_SECURE = True
-
     SECURE_CONTENT_TYPE_NOSNIFF = True
-
     X_FRAME_OPTIONS = "DENY"
-
-    SECURE_REFERRER_POLICY = (
-        "strict-origin-when-cross-origin"
-    )
+    SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 
 
 # FRONTEND

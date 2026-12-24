@@ -1,4 +1,3 @@
-
 from django.urls import path
 
 from rest_framework_simplejwt.views import (
@@ -14,6 +13,7 @@ from .views import (
     ForgotPasswordView,
     ResetPasswordView,
     ChangePasswordView,
+    VerifyEmailOTPView,
 )
 
 urlpatterns = [
@@ -21,6 +21,11 @@ urlpatterns = [
         "register/",
         CustomerRegistrationView.as_view(),
         name="customer-register",
+    ),
+    path(
+        "verify-email/",
+        VerifyEmailOTPView.as_view(),
+        name="verify-email",
     ),
     path(
         "login/",

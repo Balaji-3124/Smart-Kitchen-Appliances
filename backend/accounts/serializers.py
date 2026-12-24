@@ -1,4 +1,3 @@
-
 from django.contrib.auth import get_user_model, password_validation
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -126,6 +125,7 @@ class CustomerRegistrationSerializer(serializers.ModelSerializer):
             first_name=first_name,
             last_name=last_name,
             password=password,
+            is_active=False,
         )
 
         CustomerProfile.objects.create(user=user)
