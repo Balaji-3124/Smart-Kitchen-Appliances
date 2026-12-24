@@ -37,7 +37,8 @@ from .serializers import (
 
 
 User = get_user_model()
-
+User = get_user_model()
+logger = logging.getLogger(__name__)
 
 def blacklist_user_tokens(user):
     outstanding_tokens = OutstandingToken.objects.filter(
@@ -72,19 +73,26 @@ class CustomerRegistrationView(generics.CreateAPIView):
                 expires_at=timezone.now() + timedelta(minutes=10),
             )
 
-            send_mail(
-                subject="Verify your Smart Kitchen Appliances email",
-                message=(
-                    f"Hi {user.first_name},\n\n"
-                    f"Your email verification OTP is: {otp}\n\n"
-                    "This OTP expires in 10 minutes.\n"
-                    "Do not share this OTP with anyone.\n\n"
-                    "Smart Kitchen Appliances Team"
-                ),
-                from_email=None,
-                recipient_list=[user.email],
-                fail_silently=False,
-            )
+            try:
+                send_mail(
+                    subject="Verify your Smart Kitchen Appliances email",
+                    message=(
+                        f"Hi {user.first_name},\n\n"
+                        f"Your email verification OTP is: {otp}\n\n"
+                        "This OTP expires in 10 minutes.\n"
+                        "Do not share this OTP with anyone.\n\n"
+                        "Smart Kitchen Appliances Team"
+                    ),
+                    from_email=None,
+                    recipient_list=[user.email],
+                    fail_silently=False,
+                )
+            except Exception as exc:
+                logger.error(
+                    "Registration email failed: %s",
+                    type(exc).__name__,
+                )
+                raise
 
         return Response(
             {
@@ -93,7 +101,6 @@ class CustomerRegistrationView(generics.CreateAPIView):
             },
             status=status.HTTP_201_CREATED,
         )
-
 
 class VerifyEmailOTPSerializer(serializers.Serializer):
 
