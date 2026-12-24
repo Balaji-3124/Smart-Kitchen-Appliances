@@ -1,5 +1,6 @@
-from datetime import timedelta
+import logging
 import secrets
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -34,11 +35,11 @@ from .serializers import (
     ResetPasswordSerializer,
     ChangePasswordSerializer,
 )
-import logging
+
 
 User = get_user_model()
-User = get_user_model()
 logger = logging.getLogger(__name__)
+
 
 def blacklist_user_tokens(user):
     outstanding_tokens = OutstandingToken.objects.filter(
@@ -87,9 +88,17 @@ class CustomerRegistrationView(generics.CreateAPIView):
                     recipient_list=[user.email],
                     fail_silently=False,
                 )
+            except OSError as exc:
+                logger.error(
+                    "Registration email failed: type=%s errno=%s reason=%s",
+                    type(exc).__name__,
+                    exc.errno,
+                    exc.strerror,
+                )
+                raise
             except Exception as exc:
                 logger.error(
-                    "Registration email failed: %s",
+                    "Registration email failed: type=%s",
                     type(exc).__name__,
                 )
                 raise
@@ -101,6 +110,7 @@ class CustomerRegistrationView(generics.CreateAPIView):
             },
             status=status.HTTP_201_CREATED,
         )
+
 
 class VerifyEmailOTPSerializer(serializers.Serializer):
 
@@ -115,7 +125,7 @@ class VerifyEmailOTPView(generics.GenericAPIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "account_login"
 
-    def post(self, request):
+    def post(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -182,7 +192,7 @@ class GoogleLoginView(generics.GenericAPIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "account_google_login"
 
-    def post(self, request):
+    def post(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -211,7 +221,7 @@ class ChangePasswordView(generics.GenericAPIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "password_change"
 
-    def post(self, request):
+    def post(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -240,7 +250,7 @@ class ForgotPasswordView(generics.GenericAPIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "password_reset"
 
-    def post(self, request):
+    def post(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -291,7 +301,7 @@ class ResetPasswordView(generics.GenericAPIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "password_reset"
 
-    def post(self, request, uidb64, token):
+    def post(self, request, uidb64, token, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -325,7 +335,7 @@ class ResetPasswordView(generics.GenericAPIView):
             {
                 "message": (
                     "Password reset successfully. "
-                    "Please log in with your new password."
+                    "You can now log in."
                 )
             },
             status=status.HTTP_200_OK,
