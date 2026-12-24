@@ -261,7 +261,6 @@ class GoogleLoginSerializer(serializers.Serializer):
 
 
 class CustomerProfileSerializer(serializers.ModelSerializer):
-
     profile_picture = serializers.ImageField(
         required=False,
         allow_null=True,
@@ -275,44 +274,30 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        read_only_fields = [
-            "created_at",
-            "updated_at",
-        ]
+        read_only_fields = ["created_at", "updated_at"]
 
     def validate_profile_picture(self, image):
-        if image is None:
-            return image
-
-        max_size = 5 * 1024 * 1024
-
-        if image.size > max_size:
+        if image is not None and image.size > 5 * 1024 * 1024:
             raise serializers.ValidationError(
                 "Profile picture must be 5 MB or smaller."
             )
-
         return image
 
     def validate_phone(self, value):
         value = value.strip()
-
         if value and not value.replace("+", "").replace("-", "").replace(" ", "").isdigit():
             raise serializers.ValidationError(
                 "Enter a valid phone number."
             )
-
         return value
 
     def to_representation(self, instance):
         representation = super().to_representation(instance)
-
         if not instance.profile_picture:
             representation["profile_picture"] = (
                 settings.DEFAULT_AVATAR_URL or None
             )
-
         return representation
-
 
 class EmailTokenObtainPairSerializer(serializers.Serializer):
 
