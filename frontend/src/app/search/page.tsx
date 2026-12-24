@@ -1,19 +1,12 @@
 
-import { Suspense } from "react";
-import SearchPageClient from "./SearchPageClient";
+import { redirect } from "next/navigation";
 
-export default function SearchPage() {
-  return (
-    <Suspense
-      fallback={
-        <main className="flex min-h-screen items-center justify-center bg-background">
-          <p className="text-sm font-medium text-text-secondary">
-            Loading search...
-          </p>
-        </main>
-      }
-    >
-      <SearchPageClient />
-    </Suspense>
-  );
+export default async function SearchPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  const params = await searchParams;
+  const query = params.q?.trim();
+  redirect(query ? `/appliances?search=${encodeURIComponent(query)}` : "/appliances");
 }

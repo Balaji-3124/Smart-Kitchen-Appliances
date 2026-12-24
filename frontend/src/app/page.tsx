@@ -1,262 +1,124 @@
+import Image from "next/image";
+import Link from "next/link";
+import { productsApi, categoriesApi } from "@/lib/api/catalog";
+import { blogsApi, guidesApi } from "@/lib/api/content";
+import { ProductGrid } from "@/components/products/ProductCard";
+import { BlogCard, GuideCard } from "@/components/content/ContentCard";
+import NewsletterForm from "@/components/forms/NewsletterForm";
+import { EmptyState } from "@/components/ui/PageShell";
 
-"use client";
+export default async function Home() {
+  const [trending, categories, guides, blogs] = await Promise.allSettled([
+    productsApi.trending(),
+    categoriesApi.list(),
+    guidesApi.list({ page: 1 }),
+    blogsApi.list({ page: 1 }),
+  ]);
 
-import { useEffect, useState } from "react";
-import Header from "@/components/Header";
-import Hero from "@/components/Hero";
-import CategorySection from "@/components/CategorySection";
-
-const budgets = [
-  "Under ₹2,000",
-  "Under ₹5,000",
-  "Under ₹10,000",
-  "Above ₹10,000",
-];
-
-const quickPrompts = [
-  "Find appliances under ₹5,000",
-  "Best appliances for a small family",
-  "Recommend products for my kitchen",
-];
-
-export default function Home() {
-  const [chatOpen, setChatOpen] = useState(false);
-  const [message, setMessage] = useState("");
-  const [chatMounted, setChatMounted] = useState(false);
-  const [chatVisible, setChatVisible] = useState(false);
-
-  // KIKO CHAT OPEN / CLOSE ANIMATION
-  useEffect(() => {
-    let frame1: number | undefined;
-    let frame2: number | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    if (chatOpen) {
-      setChatMounted(true);
-      setChatVisible(false);
-
-      frame1 = requestAnimationFrame(() => {
-        frame2 = requestAnimationFrame(() => {
-          setChatVisible(true);
-        });
-      });
-    } else if (chatMounted) {
-      setChatVisible(false);
-
-      timer = setTimeout(() => {
-        setChatMounted(false);
-      }, 500);
-    }
-
-    return () => {
-      if (frame1 !== undefined) cancelAnimationFrame(frame1);
-      if (frame2 !== undefined) cancelAnimationFrame(frame2);
-      if (timer !== undefined) clearTimeout(timer);
-    };
-  }, [chatOpen]);
-
-  // CLOSE KIKO WITH ESCAPE KEY
-  useEffect(() => {
-    function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setChatOpen(false);
-      }
-    }
-
-    document.addEventListener("keydown", handleEscape);
-
-    return () => {
-      document.removeEventListener("keydown", handleEscape);
-    };
-  }, []);
-
-  function openKiko() {
-    setChatOpen(true);
-  }
-
-  function sendMessage(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (!message.trim()) return;
-
-    alert("KIKO AI backend will be connected in the next development stage!");
-
-    setMessage("");
-  }
+  const products =
+    trending.status === "fulfilled" ? trending.value.results.slice(0, 6) : [];
+  const categoryItems =
+    categories.status === "fulfilled" ? categories.value : [];
+  const guideItems =
+    guides.status === "fulfilled" ? guides.value.results.slice(0, 3) : [];
+  const blogItems =
+    blogs.status === "fulfilled" ? blogs.value.results.slice(0, 3) : [];
 
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <main>
+      <section className="relative overflow-hidden bg-[#f8eee8]">
+        <div className="absolute inset-0">
+          <Image
+            src="/images/kitchen-hero.jpg"
+            alt="Modern kitchen with smart appliances"
+            fill
+            priority
+            sizes="100vw"
+            className="object-cover"
+          />
+          <div className="absolute inset-0 bg-white/55" />
+        </div>
+        <div className="relative mx-auto max-w-7xl px-5 py-20 sm:px-8 lg:px-12">
+          <div className="max-w-2xl">
+            <h1 className="text-4xl font-bold leading-tight tracking-tight sm:text-6xl">
+              Find the Best Kitchen Appliances for Your Home
+            </h1>
+            <p className="mt-5 max-w-xl text-base leading-7 text-text-secondary sm:text-lg">
+              Discover useful appliances, compare real specifications and choose
+              products that fit your cooking style and budget.
+            </p>
+            <div className="mt-7 flex flex-wrap gap-3">
+              <Link href="/appliances" className="rounded-full bg-brand px-6 py-3 font-semibold text-white">
+                Browse Appliances
+              </Link>
+              <Link href="/kiko" className="rounded-full border border-brand bg-white/80 px-6 py-3 font-semibold text-brand">
+                Ask KIKO
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
 
-      {/* HEADER */}
-      <Header onAskKiko={openKiko} />
-
-      {/* HERO + KIKO */}
-      <Hero onAskKiko={openKiko} />
-
-      {/* CATEGORY SECTION */}
-      <CategorySection />
-
-      {/* BUDGET */}
-      <section
-        aria-labelledby="budget-heading"
-        className="px-6 py-16 md:px-16"
-      >
+      <section className="px-5 py-16 sm:px-8 lg:px-12">
         <div className="mx-auto max-w-7xl">
-          <h2
-            id="budget-heading"
-            className="mb-8 text-3xl font-bold text-foreground"
-          >
-            Shop by Budget
-          </h2>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand">What&apos;s Hot</p>
+          <h2 className="mt-2 text-3xl font-bold">Trending Kitchen Appliances</h2>
+          {products.length ? (
+            <div className="mt-8"><ProductGrid products={products} /></div>
+          ) : (
+            <div className="mt-8"><EmptyState title="No trending products yet" /></div>
+          )}
+          <Link href="/appliances" className="mt-6 inline-block font-semibold text-brand">View all appliances →</Link>
+        </div>
+      </section>
 
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            {budgets.map((budget) => (
-              <a
-                key={budget}
-                href={`/search?budget=${encodeURIComponent(budget)}`}
-                className="rounded-2xl bg-foreground p-7 text-white transition duration-300 hover:-translate-y-1 hover:bg-brand"
-              >
-                <p className="text-lg font-semibold">{budget}</p>
-
-                <p className="mt-3 text-sm text-white/70">
-                  Find your match →
-                </p>
-              </a>
+      <section className="bg-surface-secondary px-5 py-16 sm:px-8 lg:px-12">
+        <div className="mx-auto max-w-7xl">
+          <h2 className="text-3xl font-bold">Shop by Appliance Category</h2>
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {categoryItems.map((category) => (
+              <Link key={category.id} href={`/appliances/category/${category.slug}`} className="rounded-2xl border border-border bg-surface p-5 transition hover:-translate-y-1 hover:shadow-[var(--shadow)]">
+                <h3 className="font-semibold">{category.name}</h3>
+                <p className="mt-2 line-clamp-2 text-sm text-text-secondary">{category.description}</p>
+              </Link>
             ))}
           </div>
         </div>
       </section>
 
-      {/* FOOTER */}
-      <footer
-        id="about"
-        className="mt-16 bg-foreground px-6 py-12 text-white md:px-16"
-      >
+      <section className="px-5 py-16 sm:px-8 lg:px-12">
         <div className="mx-auto max-w-7xl">
-          <h2 className="text-2xl font-bold">
-            Smart<span className="text-brand">Kitchen.</span>
-          </h2>
-
-          <p className="mt-3 max-w-md text-sm leading-7 text-white/60">
-            Discover smart products. Choose better. Live smarter.
-          </p>
-
-          <div className="mt-8 flex flex-wrap gap-x-6 gap-y-3 text-sm text-white/60">
-            <a href="/about" className="transition hover:text-brand">
-              About
-            </a>
-
-            <a href="/contact" className="transition hover:text-brand">
-              Contact
-            </a>
-
-            <a href="/privacy-policy" className="transition hover:text-brand">
-              Privacy Policy
-            </a>
-
-            <a href="/terms" className="transition hover:text-brand">
-              Terms
-            </a>
-
-            <a
-              href="/affiliate-disclosure"
-              className="transition hover:text-brand"
-            >
-              Affiliate Disclosure
-            </a>
+          <h2 className="text-3xl font-bold">Latest Buying Guides</h2>
+          <div className="mt-8 grid gap-6 md:grid-cols-3">
+            {guideItems.map((guide) => <GuideCard key={guide.id} guide={guide} />)}
           </div>
-
-          <div className="mt-8 border-t border-white/10 pt-6 text-xs text-white/40">
-            © 2026 Smart Kitchen Appliances. Affiliate disclosure applies.
-          </div>
+          {!guideItems.length && <div className="mt-8"><EmptyState title="No buying guides yet" /></div>}
+          <Link href="/buying-guides" className="mt-6 inline-block font-semibold text-brand">View all guides →</Link>
         </div>
-      </footer>
+      </section>
 
-      {/* KIKO CHAT PANEL */}
-      {chatMounted && (
-        <div
-          className={`fixed inset-0 z-[60] flex justify-end bg-black/30 transition-opacity duration-500 ease-in-out ${
-            chatVisible ? "opacity-100" : "opacity-0"
-          }`}
-          onClick={() => setChatOpen(false)}
-          aria-hidden={!chatVisible}
-        >
-          {/* RIGHT SIDE CHAT BOX */}
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="KIKO AI shopping assistant"
-            onClick={(event) => event.stopPropagation()}
-            className={`flex h-full w-full flex-col bg-surface shadow-2xl transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none sm:w-[420px] ${
-              chatVisible ? "translate-x-0" : "translate-x-full"
-            }`}
-          >
-            {/* CHAT HEADER */}
-            <div className="flex items-center justify-between bg-foreground p-5 text-white">
-              <div>
-                <h3 className="font-bold">KIKO AI</h3>
-                <p className="text-xs text-green-400">● Online</p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setChatOpen(false)}
-                className="cursor-pointer text-2xl transition hover:text-brand"
-                aria-label="Close chat"
-              >
-                ×
-              </button>
-            </div>
-
-            {/* CHAT BODY */}
-            <div className="flex-1 space-y-5 overflow-y-auto p-5">
-              <div className="max-w-[85%] rounded-2xl rounded-tl-none bg-surface-secondary p-4 text-sm leading-6 text-foreground">
-                Hello! 👋 I'm KIKO, your smart shopping assistant.
-                I can help you discover, compare and choose the perfect appliances.
-              </div>
-
-              <p className="text-xs font-semibold text-text-secondary">
-                QUICK PROMPTS
-              </p>
-
-              {quickPrompts.map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  onClick={() => setMessage(prompt)}
-                  className="block w-full rounded-xl border border-border p-3 text-left text-sm text-foreground transition hover:border-brand hover:bg-background"
-                >
-                  {prompt}
-                </button>
-              ))}
-            </div>
-
-            {/* CHAT INPUT */}
-            <form
-              onSubmit={sendMessage}
-              className="flex gap-2 border-t border-border bg-surface p-4"
-            >
-              <input
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-                placeholder="Ask KIKO anything..."
-                aria-label="Message KIKO"
-                className="min-w-0 flex-1 rounded-full bg-background px-4 py-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-brand/20"
-              />
-
-              <button
-                type="submit"
-                disabled={!message.trim()}
-                aria-label="Send message"
-                className="rounded-full bg-brand px-5 text-white transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                ↑
-              </button>
-            </form>
+      <section className="bg-surface-secondary px-5 py-16 sm:px-8 lg:px-12">
+        <div className="mx-auto max-w-7xl">
+          <h2 className="text-3xl font-bold">From the Blog</h2>
+          <div className="mt-8 grid gap-6 md:grid-cols-3">
+            {blogItems.map((post) => <BlogCard key={post.id} post={post} />)}
           </div>
+          {!blogItems.length && <div className="mt-8"><EmptyState title="No blog posts yet" /></div>}
+          <Link href="/blog" className="mt-6 inline-block font-semibold text-brand">View all posts →</Link>
         </div>
-      )}
+      </section>
 
+      <section className="px-5 py-16 sm:px-8 lg:px-12">
+        <div className="mx-auto grid max-w-7xl gap-8 md:grid-cols-2">
+          <div className="rounded-3xl bg-foreground p-8 text-white">
+            <p className="text-sm font-semibold uppercase tracking-wider text-brand">KIKO AI</p>
+            <h2 className="mt-3 text-3xl font-bold">Not sure which appliance fits?</h2>
+            <p className="mt-4 leading-7 text-white/70">Ask KIKO for help discovering and comparing appliances.</p>
+            <Link href="/kiko" className="mt-6 inline-block rounded-full bg-brand px-6 py-3 font-semibold">Ask KIKO</Link>
+          </div>
+          <NewsletterForm />
+        </div>
+      </section>
     </main>
   );
 }

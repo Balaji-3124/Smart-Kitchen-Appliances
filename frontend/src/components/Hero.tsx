@@ -184,7 +184,7 @@ export default function Hero({ onAskKiko }: HeroProps) {
                 text-[#a96340]
               "
             >
-              What's Hot
+              What&apos;s Hot
             </p>
 
             <h2

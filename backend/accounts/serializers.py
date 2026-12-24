@@ -259,8 +259,15 @@ class GoogleLoginSerializer(serializers.Serializer):
             "access": str(refresh.access_token),
         }
 
-
 class CustomerProfileSerializer(serializers.ModelSerializer):
+
+    email = serializers.EmailField(
+        source="user.email",
+        read_only=True,
+    )
+
+    full_name = serializers.SerializerMethodField()
+
     profile_picture = serializers.ImageField(
         required=False,
         allow_null=True,
@@ -269,12 +276,17 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = CustomerProfile
         fields = [
+            "email",
+            "full_name",
             "profile_picture",
             "phone",
             "created_at",
             "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at"]
+
+    def get_full_name(self, instance):
+        return instance.user.get_full_name().strip()
 
     def validate_profile_picture(self, image):
         if image is not None and image.size > 5 * 1024 * 1024:
