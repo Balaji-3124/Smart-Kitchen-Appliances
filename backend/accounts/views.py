@@ -1,12 +1,13 @@
+import json
 import logging
 import secrets
 from datetime import timedelta
+from urllib.request import Request, urlopen
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import make_password, check_password
 from django.contrib.auth.tokens import default_token_generator
-from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 from django.utils.encoding import force_bytes
@@ -36,24 +37,56 @@ from .serializers import (
     ChangePasswordSerializer,
 )
 
-
 User = get_user_model()
 logger = logging.getLogger(__name__)
 
 
-def blacklist_user_tokens(user):
-    outstanding_tokens = OutstandingToken.objects.filter(
-        user=user
+def send_mail(subject, message, from_email, recipient_list,
+              fail_silently=False):
+    payload = {
+        "personalizations": [
+            {"to": [{"email": email} for email in recipient_list]}
+        ],
+        "from": {
+            "email": from_email or settings.DEFAULT_FROM_EMAIL,
+            "name": "Smart Kitchen Appliances",
+        },
+        "subject": subject,
+        "content": [{"type": "text/plain", "value": message}],
+    }
+
+    req = Request(
+        "https://api.sendgrid.com/v3/mail/send",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {settings.SENDGRID_API_KEY}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
     )
 
-    for token_obj in outstanding_tokens:
-        BlacklistedToken.objects.get_or_create(
-            token=token_obj
+    try:
+        with urlopen(req, timeout=15) as response:
+            return 1 if response.status == 202 else 0
+    except Exception as exc:
+        logger.error(
+            "SendGrid email failed: type=%s status=%s",
+            type(exc).__name__,
+            getattr(exc, "code", None),
         )
+        if not fail_silently:
+            raise
+        return 0
+
+
+def blacklist_user_tokens(user):
+    outstanding_tokens = OutstandingToken.objects.filter(user=user)
+
+    for token_obj in outstanding_tokens:
+        BlacklistedToken.objects.get_or_create(token=token_obj)
 
 
 class CustomerRegistrationView(generics.CreateAPIView):
-
     serializer_class = CustomerRegistrationSerializer
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]
@@ -65,16 +98,16 @@ class CustomerRegistrationView(generics.CreateAPIView):
 
         otp = f"{secrets.randbelow(1000000):06d}"
 
-        with transaction.atomic():
-            user = serializer.save(is_active=False)
+        try:
+            with transaction.atomic():
+                user = serializer.save(is_active=False)
 
-            EmailVerificationOTP.objects.create(
-                user=user,
-                otp_hash=make_password(otp),
-                expires_at=timezone.now() + timedelta(minutes=10),
-            )
+                EmailVerificationOTP.objects.create(
+                    user=user,
+                    otp_hash=make_password(otp),
+                    expires_at=timezone.now() + timedelta(minutes=10),
+                )
 
-            try:
                 send_mail(
                     subject="Verify your Smart Kitchen Appliances email",
                     message=(
@@ -88,20 +121,11 @@ class CustomerRegistrationView(generics.CreateAPIView):
                     recipient_list=[user.email],
                     fail_silently=False,
                 )
-            except OSError as exc:
-                logger.error(
-                    "Registration email failed: type=%s errno=%s reason=%s",
-                    type(exc).__name__,
-                    exc.errno,
-                    exc.strerror,
-                )
-                raise
-            except Exception as exc:
-                logger.error(
-                    "Registration email failed: type=%s",
-                    type(exc).__name__,
-                )
-                raise
+        except Exception:
+            return Response(
+                {"error": "Unable to complete registration. Please try again."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
         return Response(
             {
@@ -113,13 +137,11 @@ class CustomerRegistrationView(generics.CreateAPIView):
 
 
 class VerifyEmailOTPSerializer(serializers.Serializer):
-
     email = serializers.EmailField()
     otp = serializers.RegexField(r"^[0-9]{6}$")
 
 
 class VerifyEmailOTPView(generics.GenericAPIView):
-
     serializer_class = VerifyEmailOTPSerializer
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]
@@ -161,7 +183,6 @@ class VerifyEmailOTPView(generics.GenericAPIView):
             if not check_password(otp, record.otp_hash):
                 record.attempts += 1
                 record.save(update_fields=["attempts"])
-
                 return Response(
                     {"error": "Invalid OTP."},
                     status=status.HTTP_400_BAD_REQUEST,
@@ -178,7 +199,6 @@ class VerifyEmailOTPView(generics.GenericAPIView):
 
 
 class EmailLoginView(TokenViewBase):
-
     serializer_class = EmailTokenObtainPairSerializer
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]
@@ -186,7 +206,6 @@ class EmailLoginView(TokenViewBase):
 
 
 class GoogleLoginView(generics.GenericAPIView):
-
     serializer_class = GoogleLoginSerializer
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]
@@ -195,15 +214,10 @@ class GoogleLoginView(generics.GenericAPIView):
     def post(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-
-        return Response(
-            serializer.validated_data,
-            status=status.HTTP_200_OK,
-        )
+        return Response(serializer.validated_data, status=status.HTTP_200_OK)
 
 
 class CustomerProfileView(generics.RetrieveUpdateAPIView):
-
     serializer_class = CustomerProfileSerializer
     permission_classes = [IsAuthenticated]
 
@@ -215,7 +229,6 @@ class CustomerProfileView(generics.RetrieveUpdateAPIView):
 
 
 class ChangePasswordView(generics.GenericAPIView):
-
     serializer_class = ChangePasswordSerializer
     permission_classes = [IsAuthenticated]
     throttle_classes = [ScopedRateThrottle]
@@ -225,18 +238,14 @@ class ChangePasswordView(generics.GenericAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        request.user.set_password(
-            serializer.validated_data["new_password"]
-        )
+        request.user.set_password(serializer.validated_data["new_password"])
         request.user.save(update_fields=["password"])
-
         blacklist_user_tokens(request.user)
 
         return Response(
             {
                 "message": (
-                    "Password changed successfully. "
-                    "Please log in again."
+                    "Password changed successfully. Please log in again."
                 )
             },
             status=status.HTTP_200_OK,
@@ -244,7 +253,6 @@ class ChangePasswordView(generics.GenericAPIView):
 
 
 class ForgotPasswordView(generics.GenericAPIView):
-
     serializer_class = ForgotPasswordSerializer
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]
@@ -255,7 +263,6 @@ class ForgotPasswordView(generics.GenericAPIView):
         serializer.is_valid(raise_exception=True)
 
         email = serializer.validated_data["email"]
-
         user = User.objects.filter(
             email__iexact=email,
             is_active=True,
@@ -265,10 +272,7 @@ class ForgotPasswordView(generics.GenericAPIView):
             uid = urlsafe_base64_encode(force_bytes(user.pk))
             token = default_token_generator.make_token(user)
             frontend_url = settings.FRONTEND_BASE_URL.rstrip("/")
-
-            reset_url = (
-                f"{frontend_url}/reset-password/{uid}/{token}/"
-            )
+            reset_url = f"{frontend_url}/reset-password/{uid}/{token}/"
 
             send_mail(
                 subject="Reset Your Smart Kitchen Account Password",
@@ -295,7 +299,6 @@ class ForgotPasswordView(generics.GenericAPIView):
 
 
 class ResetPasswordView(generics.GenericAPIView):
-
     serializer_class = ResetPasswordSerializer
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]
@@ -308,7 +311,6 @@ class ResetPasswordView(generics.GenericAPIView):
         try:
             uid = urlsafe_base64_decode(uidb64).decode()
             user = User.objects.get(pk=uid, is_active=True)
-
         except (
             TypeError,
             ValueError,
@@ -328,14 +330,12 @@ class ResetPasswordView(generics.GenericAPIView):
 
         user.set_password(serializer.validated_data["new_password"])
         user.save(update_fields=["password"])
-
         blacklist_user_tokens(user)
 
         return Response(
             {
                 "message": (
-                    "Password reset successfully. "
-                    "You can now log in."
+                    "Password reset successfully. You can now log in."
                 )
             },
             status=status.HTTP_200_OK,

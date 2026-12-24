@@ -166,6 +166,7 @@ DEFAULT_FROM_EMAIL = os.getenv(
     "DEFAULT_FROM_EMAIL",
     "webmaster@localhost"
 )
+SENDGRID_API_KEY = os.getenv("SENDGRID_API_KEY", "")
 
 CONTACT_NOTIFICATION_EMAIL = os.getenv(
     "CONTACT_NOTIFICATION_EMAIL",
