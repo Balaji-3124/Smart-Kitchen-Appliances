@@ -141,6 +141,8 @@ export interface Review {
 export interface Profile {
   profile_picture: string | null;
   phone: string;
+  email: string;
+  full_name: string;
   created_at: string;
   updated_at: string;
 }

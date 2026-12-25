@@ -21,6 +21,15 @@ export const accountsApi = {
       body,
       cache: "no-store",
     }),
+      resendOtp: (email: string) =>
+    apiRequest<{ message: string; retry_after: number }>(
+      endpoints.accounts.resendOtp,
+      {
+        method: "POST",
+        body: { email },
+        cache: "no-store",
+      },
+    ),
   login: async (body: { email: string; password: string }) => {
     const tokens = await apiRequest<AuthTokens>(endpoints.accounts.login, {
       method: "POST",

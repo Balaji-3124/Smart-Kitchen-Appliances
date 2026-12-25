@@ -20,6 +20,7 @@ export const endpoints = {
   accounts: {
     register: "accounts/register/",
     verifyEmail: "accounts/verify-email/",
+    resendOtp: "accounts/resend-otp/",
     login: "accounts/login/",
     google: "accounts/google/",
     refresh: "accounts/token/refresh/",
