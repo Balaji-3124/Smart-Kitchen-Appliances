@@ -7,6 +7,7 @@ export class ApiError extends Error {
     message: string,
     public status: number,
     public fieldErrors: Record<string, string[]> = {},
+    public retryAfter?: number,
   ) {
     super(message);
     this.name = "ApiError";
@@ -52,16 +53,35 @@ function buildUrl(path: string, query?: RequestOptions["query"]): string {
 function parseError(payload: unknown, status: number): ApiError {
   const data = (payload ?? {}) as ApiErrorData;
   const fieldErrors: Record<string, string[]> = {};
+
   Object.entries(data).forEach(([key, value]) => {
-    if (key === "detail" || key === "error") return;
-    if (Array.isArray(value)) fieldErrors[key] = value.map(String);
-    else if (typeof value === "string") fieldErrors[key] = [value];
+    if (key === "detail" || key === "error" || key === "retry_after") {
+      return;
+    }
+
+    if (Array.isArray(value)) {
+      fieldErrors[key] = value.map(String);
+    } else if (typeof value === "string") {
+      fieldErrors[key] = [value];
+    }
   });
+
   const message =
     (typeof data.error === "string" && data.error) ||
     (typeof data.detail === "string" && data.detail) ||
-    (Object.values(fieldErrors)[0]?.[0] ?? `Request failed (${status}).`);
-  return new ApiError(message, status, fieldErrors);
+    Object.values(fieldErrors)[0]?.[0] ||
+    `Request failed (${status}).`;
+
+  const rawRetryAfter = (payload as { retry_after?: unknown } | null)
+    ?.retry_after;
+
+  const seconds = Number(rawRetryAfter);
+  const retryAfter =
+    Number.isFinite(seconds) && seconds > 0
+      ? Math.ceil(seconds)
+      : undefined;
+
+  return new ApiError(message, status, fieldErrors, retryAfter);
 }
 
 async function refreshAccessToken(): Promise<boolean> {

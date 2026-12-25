@@ -191,7 +191,7 @@ class CustomerRegistrationView(generics.CreateAPIView):
             status=status.HTTP_201_CREATED,
         )
 
-        
+
 class VerifyEmailOTPSerializer(serializers.Serializer):
     email = serializers.EmailField()
     otp = serializers.RegexField(r"^[0-9]{6}$")
@@ -333,7 +333,7 @@ class ResendEmailOTPView(generics.GenericAPIView):
 
         return Response(
             {
-                "message": "If verification is pending, a new OTP has been sent.",
+                "message": "Check your email for the latest verification code.",
                 "retry_after": OTP_RESEND_SECONDS,
             },
             status=status.HTTP_200_OK,

@@ -12,6 +12,7 @@ export default function VerifyEmailForm() {
   const router = useRouter();
   const params = useSearchParams();
   const email = params.get("email")?.trim() ?? "";
+  const timerKey = `ska_otp_resend:${email.toLowerCase()}`;
 
   const [otp, setOtp] = useState("");
   const [pending, setPending] = useState(false);
@@ -19,12 +20,32 @@ export default function VerifyEmailForm() {
   const [otpError, setOtpError] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [resendAt, setResendAt] = useState(
-    () => Date.now() + RESEND_SECONDS * 1000,
-  );
-  const [secondsLeft, setSecondsLeft] = useState(RESEND_SECONDS);
+  const [resendAt, setResendAt] = useState<number | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+
+  function startCooldown(seconds: number) {
+    const until = Date.now() + seconds * 1000;
+    sessionStorage.setItem(timerKey, String(until));
+    setResendAt(until);
+    setSecondsLeft(seconds);
+  }
 
   useEffect(() => {
+    if (!email) return;
+
+    const saved = sessionStorage.getItem(timerKey);
+    const until =
+      saved !== null && Number.isFinite(Number(saved))
+        ? Number(saved)
+        : Date.now() + RESEND_SECONDS * 1000;
+
+    sessionStorage.setItem(timerKey, String(until));
+    setResendAt(until);
+  }, [email, timerKey]);
+
+  useEffect(() => {
+    if (resendAt === null) return;
+
     const tick = () => {
       setSecondsLeft(
         Math.max(0, Math.ceil((resendAt - Date.now()) / 1000)),
@@ -41,6 +62,7 @@ export default function VerifyEmailForm() {
     if (pending || resending) return;
 
     setError("");
+    setNotice("");
     setOtpError("");
 
     if (!/^\d{6}$/.test(otp)) {
@@ -51,6 +73,7 @@ export default function VerifyEmailForm() {
     setPending(true);
     try {
       await accountsApi.verifyEmail({ email, otp });
+      sessionStorage.removeItem(timerKey);
       router.replace("/login");
     } catch (caught) {
       setError(
@@ -64,7 +87,13 @@ export default function VerifyEmailForm() {
   }
 
   async function resendOtp() {
-    if (secondsLeft > 0 || resending || pending || !email) return;
+    if (
+      resendAt === null ||
+      Date.now() < resendAt ||
+      resending ||
+      pending ||
+      !email
+    ) return;
 
     setError("");
     setNotice("");
@@ -73,17 +102,20 @@ export default function VerifyEmailForm() {
 
     try {
       const result = await accountsApi.resendOtp(email);
-      const wait = result.retry_after || RESEND_SECONDS;
-      setSecondsLeft(wait);
-      setResendAt(Date.now() + wait * 1000);
+      startCooldown(result.retry_after || RESEND_SECONDS);
       setOtp("");
       setNotice(result.message);
     } catch (caught) {
-      setError(
-        caught instanceof ApiError
-          ? caught.message
-          : "Unable to resend OTP. Please try again.",
-      );
+      if (caught instanceof ApiError && caught.status === 429) {
+        startCooldown(caught.retryAfter ?? RESEND_SECONDS);
+        setNotice("Please wait before requesting another OTP.");
+      } else {
+        setError(
+          caught instanceof ApiError
+            ? caught.message
+            : "Unable to resend OTP. Please try again.",
+        );
+      }
     } finally {
       setResending(false);
     }
@@ -197,18 +229,22 @@ export default function VerifyEmailForm() {
 
       <div className="mt-5 text-center text-sm text-[#6B625B]">
         <p>Didn’t receive the code?</p>
-        <button
-          type="button"
-          onClick={resendOtp}
-          disabled={secondsLeft > 0 || resending || pending}
-          className="mt-1 font-semibold text-[#C8431C] enabled:hover:underline disabled:cursor-not-allowed disabled:text-[#6B625B]"
-        >
-          {resending
-            ? "Sending..."
-            : secondsLeft > 0
-              ? `Resend OTP in ${timerText}`
-              : "Resend OTP?"}
-        </button>
+        {resendAt === null ? (
+          <p className="mt-2">Loading...</p>
+        ) : secondsLeft > 0 ? (
+          <p className="mt-2 font-semibold">
+            Resend available in {timerText}
+          </p>
+        ) : (
+          <button
+            type="button"
+            onClick={resendOtp}
+            disabled={resending || pending}
+            className="mt-2 rounded px-2 py-1 font-semibold text-[#C8431C] underline underline-offset-4 disabled:opacity-60"
+          >
+            {resending ? "Sending..." : "Resend OTP"}
+          </button>
+        )}
       </div>
 
       <p className="mt-5 text-center text-sm text-[#6B625B]">
