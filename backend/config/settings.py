@@ -297,3 +297,13 @@ FRONTEND_BASE_URL = os.getenv(
 )
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+    },
+    "password_reset": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "password_reset_cache",
+    },
+}

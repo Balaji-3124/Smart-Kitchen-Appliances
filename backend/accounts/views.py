@@ -1,11 +1,12 @@
-
 import json
 import logging
 import secrets
+import hashlib
 from datetime import timedelta
 from urllib.request import Request, urlopen
 
 from django.conf import settings
+from django.core.cache import caches
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import make_password, check_password
 from django.contrib.auth.tokens import default_token_generator
@@ -42,6 +43,9 @@ User = get_user_model()
 logger = logging.getLogger(__name__)
 
 OTP_RESEND_SECONDS = 60
+PASSWORD_RESET_SECONDS = 60
+
+password_reset_cache = caches["password_reset"]
 
 
 def send_mail(subject, message, from_email, recipient_list,
@@ -145,8 +149,6 @@ class CustomerRegistrationView(generics.CreateAPIView):
                 record.attempts = 0
                 record.save()
 
-                # created_at uses auto_now_add, so update it
-                # explicitly when replacing an existing OTP.
                 EmailVerificationOTP.objects.filter(
                     pk=record.pk
                 ).update(created_at=now)
@@ -182,9 +184,7 @@ class CustomerRegistrationView(generics.CreateAPIView):
 
         return Response(
             {
-                "message": (
-                    "Check your email for the verification OTP."
-                ),
+                "message": "Check your email for the verification OTP.",
                 "email": user.email,
                 "retry_after": OTP_RESEND_SECONDS,
             },
@@ -305,7 +305,6 @@ class ResendEmailOTPView(generics.GenericAPIView):
                 record.attempts = 0
                 record.save()
 
-                # auto_now_add does not update on an existing record.
                 EmailVerificationOTP.objects.filter(pk=record.pk).update(
                     created_at=now
                 )
@@ -405,6 +404,27 @@ class ForgotPasswordView(generics.GenericAPIView):
         serializer.is_valid(raise_exception=True)
 
         email = serializer.validated_data["email"]
+
+        email_hash = hashlib.sha256(
+            email.encode("utf-8")
+        ).hexdigest()
+
+        cache_key = f"password_reset:{email_hash}"
+
+        if not password_reset_cache.add(
+            cache_key,
+            True,
+            timeout=PASSWORD_RESET_SECONDS,
+        ):
+            return Response(
+                {
+                    "error": "Please wait before requesting another link.",
+                    "retry_after": PASSWORD_RESET_SECONDS,
+                },
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+                headers={"Retry-After": str(PASSWORD_RESET_SECONDS)},
+            )
+
         user = User.objects.filter(
             email__iexact=email,
             is_active=True,
@@ -422,7 +442,8 @@ class ForgotPasswordView(generics.GenericAPIView):
                     f"Hello {user.first_name},\n\n"
                     "Use the link below to reset your password:\n\n"
                     f"{reset_url}\n\n"
-                    "If you did not request this, ignore this email."
+                    "If you did not request this, ignore this email.\n\n"
+                    "Smart Kitchen Appliances Team"
                 ),
                 from_email=None,
                 recipient_list=[user.email],
@@ -434,7 +455,8 @@ class ForgotPasswordView(generics.GenericAPIView):
                 "message": (
                     "If an account exists with this email, "
                     "a password reset link has been sent."
-                )
+                ),
+                "retry_after": PASSWORD_RESET_SECONDS,
             },
             status=status.HTTP_200_OK,
         )
