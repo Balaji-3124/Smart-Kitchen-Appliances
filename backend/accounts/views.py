@@ -1,3 +1,4 @@
+
 import json
 import logging
 import secrets
@@ -39,6 +40,8 @@ from .serializers import (
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
+
+OTP_RESEND_SECONDS = 60
 
 
 def send_mail(subject, message, from_email, recipient_list,
@@ -96,17 +99,57 @@ class CustomerRegistrationView(generics.CreateAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        otp = f"{secrets.randbelow(1000000):06d}"
-
         try:
             with transaction.atomic():
                 user = serializer.save(is_active=False)
 
-                EmailVerificationOTP.objects.create(
-                    user=user,
-                    otp_hash=make_password(otp),
-                    expires_at=timezone.now() + timedelta(minutes=10),
+                record = (
+                    EmailVerificationOTP.objects
+                    .select_for_update()
+                    .filter(user=user)
+                    .first()
                 )
+
+                now = timezone.now()
+
+                if record:
+                    elapsed = (
+                        now - record.created_at
+                    ).total_seconds()
+
+                    if elapsed < OTP_RESEND_SECONDS:
+                        remaining = max(
+                            1,
+                            int(OTP_RESEND_SECONDS - elapsed) + 1,
+                        )
+
+                        return Response(
+                            {
+                                "message": (
+                                    "Verification is pending. "
+                                    "Use the OTP already sent to your email."
+                                ),
+                                "email": user.email,
+                                "retry_after": remaining,
+                            },
+                            status=status.HTTP_200_OK,
+                        )
+
+                otp = f"{secrets.randbelow(1000000):06d}"
+
+                if record is None:
+                    record = EmailVerificationOTP(user=user)
+
+                record.otp_hash = make_password(otp)
+                record.expires_at = now + timedelta(minutes=10)
+                record.attempts = 0
+                record.save()
+
+                # created_at uses auto_now_add, so update it
+                # explicitly when replacing an existing OTP.
+                EmailVerificationOTP.objects.filter(
+                    pk=record.pk
+                ).update(created_at=now)
 
                 send_mail(
                     subject="Verify your Smart Kitchen Appliances email",
@@ -121,21 +164,34 @@ class CustomerRegistrationView(generics.CreateAPIView):
                     recipient_list=[user.email],
                     fail_silently=False,
                 )
+
+        except serializers.ValidationError:
+            raise
+
         except Exception:
+            logger.exception("Registration failed")
             return Response(
-                {"error": "Unable to complete registration. Please try again."},
+                {
+                    "error": (
+                        "Unable to complete registration. "
+                        "Please try again."
+                    )
+                },
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
         return Response(
             {
-                "message": "Registration successful. Check your email for OTP.",
+                "message": (
+                    "Check your email for the verification OTP."
+                ),
                 "email": user.email,
+                "retry_after": OTP_RESEND_SECONDS,
             },
             status=status.HTTP_201_CREATED,
         )
 
-
+        
 class VerifyEmailOTPSerializer(serializers.Serializer):
     email = serializers.EmailField()
     otp = serializers.RegexField(r"^[0-9]{6}$")
@@ -194,6 +250,92 @@ class VerifyEmailOTPView(generics.GenericAPIView):
 
         return Response(
             {"message": "Email verified successfully. You can now log in."},
+            status=status.HTTP_200_OK,
+        )
+
+
+class ResendEmailOTPSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class ResendEmailOTPView(generics.GenericAPIView):
+    serializer_class = ResendEmailOTPSerializer
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "account_otp_resend"
+
+    def post(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"].strip().lower()
+
+        with transaction.atomic():
+            user = User.objects.select_for_update().filter(
+                email__iexact=email,
+                is_active=False,
+            ).first()
+
+            if user:
+                record = EmailVerificationOTP.objects.select_for_update().filter(
+                    user=user
+                ).first()
+
+                now = timezone.now()
+
+                if record:
+                    elapsed = (now - record.created_at).total_seconds()
+                    if elapsed < OTP_RESEND_SECONDS:
+                        remaining = max(1, int(OTP_RESEND_SECONDS - elapsed) + 1)
+                        return Response(
+                            {
+                                "error": "Please wait before resending.",
+                                "retry_after": remaining,
+                            },
+                            status=status.HTTP_429_TOO_MANY_REQUESTS,
+                            headers={"Retry-After": str(remaining)},
+                        )
+
+                otp = f"{secrets.randbelow(1000000):06d}"
+
+                if record is None:
+                    record = EmailVerificationOTP(user=user)
+
+                record.otp_hash = make_password(otp)
+                record.expires_at = now + timedelta(minutes=10)
+                record.attempts = 0
+                record.save()
+
+                # auto_now_add does not update on an existing record.
+                EmailVerificationOTP.objects.filter(pk=record.pk).update(
+                    created_at=now
+                )
+
+                try:
+                    send_mail(
+                        subject="Your new email verification OTP",
+                        message=(
+                            f"Hi {user.first_name},\n\n"
+                            f"Your new verification OTP is: {otp}\n\n"
+                            "This OTP expires in 10 minutes.\n"
+                            "Do not share it with anyone.\n\n"
+                            "Smart Kitchen Appliances Team"
+                        ),
+                        from_email=None,
+                        recipient_list=[user.email],
+                        fail_silently=False,
+                    )
+                except Exception:
+                    transaction.set_rollback(True)
+                    return Response(
+                        {"error": "Unable to send OTP. Please try again."},
+                        status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    )
+
+        return Response(
+            {
+                "message": "If verification is pending, a new OTP has been sent.",
+                "retry_after": OTP_RESEND_SECONDS,
+            },
             status=status.HTTP_200_OK,
         )
 

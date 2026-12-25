@@ -14,6 +14,7 @@ from .views import (
     ResetPasswordView,
     ChangePasswordView,
     VerifyEmailOTPView,
+    ResendEmailOTPView,
 )
 
 urlpatterns = [
@@ -66,5 +67,10 @@ urlpatterns = [
         "change-password/",
         ChangePasswordView.as_view(),
         name="change-password",
+    ),
+    path(
+        "resend-otp/",
+        ResendEmailOTPView.as_view(),
+        name="resend-otp",
     ),
 ]

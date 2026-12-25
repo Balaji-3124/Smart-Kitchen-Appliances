@@ -249,6 +249,7 @@ REST_FRAMEWORK = {
         "password_reset": "5/hour",
         "password_change": "5/hour",
         "account_google_login": "10/hour",
+        "account_otp_resend": "10/hour",
     },
 
     "DEFAULT_AUTHENTICATION_CLASSES": [

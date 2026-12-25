@@ -29,11 +29,13 @@ class CustomerRegistrationSerializer(serializers.ModelSerializer):
     password = serializers.CharField(
         write_only=True,
         min_length=8,
+        trim_whitespace=False,
         style={"input_type": "password"},
     )
 
     confirm_password = serializers.CharField(
         write_only=True,
+        trim_whitespace=False,
         style={"input_type": "password"},
     )
 
@@ -66,14 +68,7 @@ class CustomerRegistrationSerializer(serializers.ModelSerializer):
         return value
 
     def validate_email(self, value):
-        email = value.strip().lower()
-
-        if User.objects.filter(email__iexact=email).exists():
-            raise serializers.ValidationError(
-                "An account with this email already exists."
-            )
-
-        return email
+        return value.strip().lower()
 
     def validate(self, attrs):
         if attrs["password"] != attrs["confirm_password"]:
@@ -90,6 +85,29 @@ class CustomerRegistrationSerializer(serializers.ModelSerializer):
                 "password": list(error.messages)
             })
 
+        existing_user = User.objects.filter(
+            email__iexact=attrs["email"]
+        ).first()
+
+        if existing_user is not None:
+            if existing_user.is_active:
+                raise serializers.ValidationError({
+                    "email": (
+                        "An account with this email already exists. "
+                        "Please log in."
+                    )
+                })
+
+            if not existing_user.check_password(attrs["password"]):
+                raise serializers.ValidationError({
+                    "password": (
+                        "Use the password from your pending "
+                        "registration to continue verification."
+                    )
+                })
+
+            self.pending_user_id = existing_user.pk
+
         return attrs
 
     @transaction.atomic
@@ -105,8 +123,23 @@ class CustomerRegistrationSerializer(serializers.ModelSerializer):
         full_name = validated_data.pop("full_name")
         email = validated_data.pop("email")
 
-        name_parts = full_name.split(maxsplit=1)
+        pending_user_id = getattr(
+            self, "pending_user_id", None
+        )
 
+        if pending_user_id is not None:
+            user = User.objects.select_for_update().get(
+                pk=pending_user_id
+            )
+
+            if user.is_active or not user.check_password(password):
+                raise serializers.ValidationError({
+                    "email": "Please log in or try again."
+                })
+
+            return user
+
+        name_parts = full_name.split(maxsplit=1)
         first_name = name_parts[0]
         last_name = name_parts[1] if len(name_parts) > 1 else ""
 
@@ -116,7 +149,9 @@ class CustomerRegistrationSerializer(serializers.ModelSerializer):
 
         while User.objects.filter(username=username).exists():
             suffix = str(counter)
-            username = f"{base_username[:150 - len(suffix)]}{suffix}"
+            username = (
+                f"{base_username[:150 - len(suffix)]}{suffix}"
+            )
             counter += 1
 
         user = User.objects.create_user(
@@ -131,9 +166,11 @@ class CustomerRegistrationSerializer(serializers.ModelSerializer):
         CustomerProfile.objects.create(user=user)
 
         if subscribe_newsletter:
-            subscriber, created = NewsletterSubscriber.objects.get_or_create(
-                email=email,
-                defaults={"is_active": True},
+            subscriber, created = (
+                NewsletterSubscriber.objects.get_or_create(
+                    email=email,
+                    defaults={"is_active": True},
+                )
             )
 
             if not created and not subscriber.is_active:
@@ -144,7 +181,7 @@ class CustomerRegistrationSerializer(serializers.ModelSerializer):
 
         return user
 
-
+        
 class GoogleLoginSerializer(serializers.Serializer):
 
     credential = serializers.CharField()
