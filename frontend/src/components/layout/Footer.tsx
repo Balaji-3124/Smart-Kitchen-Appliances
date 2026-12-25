@@ -53,7 +53,7 @@ export default async function Footer() {
         </div>
       </div>
       <p className="mx-auto mt-10 max-w-7xl border-t border-white/10 pt-6 text-xs text-white/45">
-        © {new Date().getFullYear()} Smart Kitchen Appliances. Affiliate links may earn a commission.
+© 2026 Smart Kitchen Appliances. Affiliate links may earn a commission.
       </p>
     </footer>
   );

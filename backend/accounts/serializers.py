@@ -297,17 +297,28 @@ class GoogleLoginSerializer(serializers.Serializer):
         }
 
 class CustomerProfileSerializer(serializers.ModelSerializer):
-
-    email = serializers.EmailField(
-        source="user.email",
-        read_only=True,
-    )
-
+    email = serializers.EmailField(source="user.email", read_only=True)
     full_name = serializers.SerializerMethodField()
 
+    first_name = serializers.CharField(
+        source="user.first_name",
+        max_length=150,
+        required=False,
+    )
+    last_name = serializers.CharField(
+        source="user.last_name",
+        max_length=150,
+        required=False,
+        allow_blank=True,
+    )
     profile_picture = serializers.ImageField(
         required=False,
         allow_null=True,
+    )
+    remove_profile_picture = serializers.BooleanField(
+        write_only=True,
+        required=False,
+        default=False,
     )
 
     class Meta:
@@ -315,7 +326,10 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
         fields = [
             "email",
             "full_name",
+            "first_name",
+            "last_name",
             "profile_picture",
+            "remove_profile_picture",
             "phone",
             "created_at",
             "updated_at",
@@ -325,6 +339,26 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
     def get_full_name(self, instance):
         return instance.user.get_full_name().strip()
 
+    def validate_name(self, value):
+        value = value.strip()
+        if any(not (char.isalpha() or char == " ") for char in value):
+            raise serializers.ValidationError(
+                "Use letters and spaces only."
+            )
+        return value
+
+    def validate_first_name(self, value):
+        return self.validate_name(value)
+
+    def validate_last_name(self, value):
+        return self.validate_name(value)
+
+    def validate_phone(self, value):
+        value = value.strip()
+        if value and not (value.isascii() and value.isdigit()):
+            raise serializers.ValidationError("Use digits only.")
+        return value
+
     def validate_profile_picture(self, image):
         if image is not None and image.size > 5 * 1024 * 1024:
             raise serializers.ValidationError(
@@ -332,20 +366,38 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
             )
         return image
 
-    def validate_phone(self, value):
-        value = value.strip()
-        if value and not value.replace("+", "").replace("-", "").replace(" ", "").isdigit():
+    def validate(self, attrs):
+        if attrs.get("remove_profile_picture") and attrs.get("profile_picture"):
             raise serializers.ValidationError(
-                "Enter a valid phone number."
+                "Choose either a new photo or remove photo."
             )
-        return value
+        return attrs
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        user_data = validated_data.pop("user", {})
+        remove_photo = validated_data.pop("remove_profile_picture", False)
+
+        if user_data:
+            for field, value in user_data.items():
+                setattr(instance.user, field, value)
+            instance.user.save(update_fields=list(user_data))
+
+        if remove_photo:
+            validated_data["profile_picture"] = None
+
+        instance = super().update(instance, validated_data)
+        instance.refresh_from_db()
+        return instance
 
     def to_representation(self, instance):
         representation = super().to_representation(instance)
+
         if not instance.profile_picture:
             representation["profile_picture"] = (
                 settings.DEFAULT_AVATAR_URL or None
             )
+
         return representation
 
 class EmailTokenObtainPairSerializer(serializers.Serializer):

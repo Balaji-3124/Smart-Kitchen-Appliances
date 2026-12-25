@@ -4,21 +4,28 @@ import Script from "next/script";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  useCallback,
   useEffect,
+  useId,
+  useRef,
   useState,
   type FormEvent,
   type InputHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { accountsApi } from "@/lib/api/accounts";
 import { ApiError } from "@/lib/api/client";
 
-type GoogleResponse = { credential: string };
+type GoogleResponse = {
+  credential: string;
+};
 
 type GoogleIdentity = {
   initialize: (options: {
     client_id: string;
     callback: (response: GoogleResponse) => void;
   }) => void;
+
   renderButton: (
     element: HTMLElement,
     options: {
@@ -33,18 +40,45 @@ type GoogleIdentity = {
 
 declare global {
   interface Window {
-    google?: { accounts: { id: GoogleIdentity } };
+    google?: {
+      accounts: {
+        id: GoogleIdentity;
+      };
+    };
   }
 }
 
+type Mode = "login" | "register";
+type Errors = Record<string, string>;
+
 const inputClass =
-  "w-full rounded-xl border border-[#E4DACE] bg-white px-4 py-3 text-[#29231F] outline-none transition focus:border-[#E85629] focus:ring-2 focus:ring-[#E85629]/15";
+  "w-full rounded-xl border border-border bg-surface px-4 py-3 text-foreground outline-none transition placeholder:text-text-muted focus:border-brand focus:ring-2 focus:ring-brand/15";
 
 const buttonClass =
-  "w-full rounded-xl bg-[#E85629] px-5 py-3 font-semibold text-white transition hover:bg-[#C8431C] disabled:cursor-not-allowed disabled:opacity-60";
+  "w-full rounded-xl bg-brand px-5 py-3 font-semibold text-white transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2";
+
+const linkClass =
+  "font-semibold text-brand hover:text-brand-hover hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
 
 function errorMessage(caught: unknown, fallback: string) {
   return caught instanceof ApiError ? caught.message : fallback;
+}
+
+function focusFirstError(
+  form: HTMLFormElement,
+  errors: Errors
+) {
+  const firstName = Object.keys(errors)[0];
+
+  if (!firstName) return;
+
+  requestAnimationFrame(() => {
+    const field = form.elements.namedItem(firstName);
+
+    if (field instanceof HTMLElement) {
+      field.focus();
+    }
+  });
 }
 
 function Field({
@@ -58,13 +92,18 @@ function Field({
   password?: boolean;
 }) {
   const [visible, setVisible] = useState(false);
-  const id = props.id ?? props.name;
+  const generatedId = useId();
+  const id = props.id ?? props.name ?? generatedId;
 
   return (
     <div>
-      <label htmlFor={id} className="mb-2 block text-sm font-semibold text-[#29231F]">
+      <label
+        htmlFor={id}
+        className="mb-2 block text-sm font-semibold text-foreground"
+      >
         {label}
       </label>
+
       <div className="relative">
         <input
           {...props}
@@ -72,15 +111,18 @@ function Field({
           type={password ? (visible ? "text" : "password") : props.type}
           aria-invalid={!!error}
           aria-describedby={error ? `${id}-error` : undefined}
-          className={`${inputClass} ${password ? "pr-12" : ""} ${error ? "border-red-500" : ""}`}
+          className={`${inputClass} ${password ? "pr-12" : ""} ${
+            error ? "border-red-500 focus:border-red-500" : ""
+          }`}
         />
+
         {password && (
           <button
             type="button"
             aria-label={visible ? `Hide ${label}` : `Show ${label}`}
             aria-pressed={visible}
-            onClick={() => setVisible(!visible)}
-            className="absolute inset-y-0 right-0 flex items-center px-3 text-[#6B625B] hover:text-[#E85629]"
+            onClick={() => setVisible((previous) => !previous)}
+            className="absolute inset-y-0 right-0 flex items-center rounded-r-xl px-3 text-text-secondary hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
             <svg
               viewBox="0 0 24 24"
@@ -92,15 +134,20 @@ function Field({
               className="h-5 w-5"
               aria-hidden="true"
             >
-              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
               <circle cx="12" cy="12" r="3" />
               {visible && <path d="M3 3l18 18" />}
             </svg>
           </button>
         )}
       </div>
+
       {error && (
-        <p id={`${id}-error`} role="alert" className="mt-1.5 text-sm text-red-700">
+        <p
+          id={`${id}-error`}
+          role="alert"
+          className="mt-1.5 text-sm text-red-700"
+        >
           {error}
         </p>
       )}
@@ -108,16 +155,29 @@ function Field({
   );
 }
 
-function Notice({ error, message }: { error?: string; message?: string }) {
+function Notice({
+  error,
+  message,
+}: {
+  error?: string;
+  message?: string;
+}) {
   return (
     <>
       {error && (
-        <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">
+        <p
+          role="alert"
+          className="rounded-xl bg-red-50 p-3 text-sm text-red-700"
+        >
           {error}
         </p>
       )}
+
       {message && (
-        <p role="status" className="rounded-xl bg-green-50 p-3 text-sm text-green-800">
+        <p
+          role="status"
+          className="rounded-xl bg-green-50 p-3 text-sm text-green-800"
+        >
           {message}
         </p>
       )}
@@ -125,14 +185,20 @@ function Notice({ error, message }: { error?: string; message?: string }) {
   );
 }
 
-function GoogleButton({ onError }: { onError: (message: string) => void }) {
+function GoogleButton({
+  onError,
+}: {
+  onError: (message: string) => void;
+}) {
   const router = useRouter();
+  const containerRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState(false);
   const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
 
   useEffect(() => {
     const google = window.google?.accounts.id;
-    const container = document.getElementById("google-auth-button");
+    const container = containerRef.current;
+
     if (!loaded || !google || !clientId || !container) return;
 
     google.initialize({
@@ -143,12 +209,15 @@ function GoogleButton({ onError }: { onError: (message: string) => void }) {
           router.push("/");
           router.refresh();
         } catch (caught) {
-          onError(errorMessage(caught, "Google sign-in failed. Please try again."));
+          onError(
+            errorMessage(caught, "Google sign-in failed. Please try again.")
+          );
         }
       },
     });
 
     container.replaceChildren();
+
     google.renderButton(container, {
       theme: "outline",
       size: "large",
@@ -159,7 +228,11 @@ function GoogleButton({ onError }: { onError: (message: string) => void }) {
   }, [loaded, clientId, router, onError]);
 
   if (!clientId) {
-    return <p className="text-sm text-red-700">Google Client ID is not configured.</p>;
+    return (
+      <p role="alert" className="text-sm text-red-700">
+        Google Client ID is not configured.
+      </p>
+    );
   }
 
   return (
@@ -168,26 +241,31 @@ function GoogleButton({ onError }: { onError: (message: string) => void }) {
         src="https://accounts.google.com/gsi/client"
         strategy="afterInteractive"
         onReady={() => setLoaded(true)}
-        onError={() => onError("Unable to load Google sign-in. Please try again.")}
+        onError={() =>
+          onError("Unable to load Google sign-in. Please try again.")
+        }
       />
-      <div id="google-auth-button" className="flex min-h-10 w-full justify-center" />
+
+      <div
+        ref={containerRef}
+        className="flex min-h-10 w-full justify-center"
+      />
     </>
   );
 }
-
-type Mode = "login" | "register";
-type Errors = Record<string, string>;
 
 function AccountForm({ mode }: { mode: Mode }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
   const [fields, setFields] = useState<Errors>({});
   const register = mode === "register";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (pending) return;
+
     const form = event.currentTarget;
     const data = new FormData(form);
     const name = String(data.get("full_name") ?? "").trim();
@@ -196,50 +274,69 @@ function AccountForm({ mode }: { mode: Mode }) {
     const confirm = String(data.get("confirm_password") ?? "");
     const next: Errors = {};
 
-    if (register && !name) next.full_name = "Enter your full name.";
+    if (register && !name) {
+      next.full_name = "Enter your full name.";
+    }
+
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       next.email = "Enter a valid email address.";
     }
-    if (!password) next.password = "Enter your password.";
-    else if (register && password.length < 8) {
+
+    if (!password) {
+      next.password = "Enter your password.";
+    } else if (register && password.length < 8) {
       next.password = "Use at least 8 characters.";
     }
+
     if (register && (!confirm || confirm !== password)) {
       next.confirm_password = "Passwords must match.";
     }
 
     setFields(next);
     setError("");
-    setMessage("");
-    if (Object.keys(next).length) return;
+
+    if (Object.keys(next).length) {
+      focusFirstError(form, next);
+      return;
+    }
 
     setPending(true);
-    try {
-if (register) {
-  await accountsApi.register({
-    full_name: name,
-    email,
-    password,
-    confirm_password: confirm,
-    subscribe_newsletter: data.get("newsletter") === "on",
-  });
 
-  router.replace(`/verify-email?email=${encodeURIComponent(email)}`);
-  return;
-} else {
+    try {
+      if (register) {
+        await accountsApi.register({
+          full_name: name,
+          email,
+          password,
+          confirm_password: confirm,
+          subscribe_newsletter: data.get("newsletter") === "on",
+        });
+
+        router.replace(`/verify-email?email=${encodeURIComponent(email)}`);
+      } else {
         await accountsApi.login({ email, password });
         router.push("/");
         router.refresh();
       }
     } catch (caught) {
-      setError(errorMessage(caught, register ? "Unable to create account." : "Unable to sign in."));
+      setError(
+        errorMessage(
+          caught,
+          register ? "Unable to create account." : "Unable to sign in."
+        )
+      );
     } finally {
       setPending(false);
     }
   }
 
   return (
-    <form noValidate onSubmit={submit} className="space-y-4">
+    <form
+      noValidate
+      onSubmit={submit}
+      aria-busy={pending}
+      className="space-y-4"
+    >
       {register && (
         <Field
           label="Full name"
@@ -249,6 +346,7 @@ if (register) {
           error={fields.full_name}
         />
       )}
+
       <Field
         label="Email address"
         name="email"
@@ -257,6 +355,7 @@ if (register) {
         placeholder="you@example.com"
         error={fields.email}
       />
+
       <Field
         label="Password"
         name="password"
@@ -265,6 +364,7 @@ if (register) {
         placeholder={register ? "At least 8 characters" : "Enter your password"}
         error={fields.password}
       />
+
       {register ? (
         <>
           <Field
@@ -275,23 +375,34 @@ if (register) {
             placeholder="Re-enter your password"
             error={fields.confirm_password}
           />
-          <label className="flex items-start gap-3 text-sm text-[#6B625B]">
-            <input name="newsletter" type="checkbox" className="mt-1 accent-[#E85629]" />
+
+          <label className="flex items-start gap-3 text-sm text-text-secondary">
+            <input
+              name="newsletter"
+              type="checkbox"
+              className="mt-1 accent-brand focus-visible:outline-brand"
+            />
             Subscribe to kitchen tips
           </label>
         </>
       ) : (
         <div className="text-right">
-          <Link href="/forgot-password" className="text-sm font-semibold text-[#C8431C] hover:underline">
+          <Link href="/forgot-password" className={`text-sm ${linkClass}`}>
             Forgot password?
           </Link>
         </div>
       )}
-      <Notice error={error} message={message} />
+
+      <Notice error={error} />
+
       <button type="submit" disabled={pending} className={buttonClass}>
         {pending
-          ? register ? "Creating account..." : "Signing in..."
-          : register ? "Create account" : "Sign in"}
+          ? register
+            ? "Creating account..."
+            : "Signing in..."
+          : register
+            ? "Create account"
+            : "Sign in"}
       </button>
     </form>
   );
@@ -299,46 +410,126 @@ if (register) {
 
 export function AuthPanel() {
   const params = useSearchParams();
+  const router = useRouter();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const loginTabRef = useRef<HTMLButtonElement>(null);
+  const registerTabRef = useRef<HTMLButtonElement>(null);
 
-const requestedMode = params.get("mode") === "register"
-  ? "register"
-  : "login";
-
-const [mode, setMode] = useState<Mode>(requestedMode);
-
-useEffect(() => {
-  setMode(requestedMode);
-}, [requestedMode]);
-
+  const mode: Mode = params.get("mode") === "register" ? "register" : "login";
   const [googleError, setGoogleError] = useState("");
 
-  function changeMode(next: Mode) {
-    setMode(next);
-    setGoogleError("");
+  const changeMode = useCallback(
+    (next: Mode) => {
+      setGoogleError("");
+
+      if (next === mode) return;
+
+      const nextParams = new URLSearchParams(params.toString());
+
+      if (next === "register") {
+        nextParams.set("mode", "register");
+      } else {
+        nextParams.delete("mode");
+      }
+
+      const query = nextParams.toString();
+
+      router.replace(query ? `/login?${query}` : "/login", {
+        scroll: false,
+      });
+    },
+    [mode, params, router]
+  );
+
+  function focusTab(next: Mode) {
+    const ref = next === "login" ? loginTabRef : registerTabRef;
+    ref.current?.focus();
+  }
+
+  function handlePanelKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (
+      event.defaultPrevented ||
+      !event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.repeat
+    ) {
+      return;
+    }
+
+    if (event.code !== "Digit1" && event.code !== "Digit2") return;
+
+    event.preventDefault();
+
+    const next: Mode = event.code === "Digit1" ? "login" : "register";
+
+    changeMode(next);
+    focusTab(next);
+  }
+
+  function handleTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    let next: Mode;
+
+    switch (event.key) {
+      case "ArrowLeft":
+      case "ArrowRight":
+        next = mode === "login" ? "register" : "login";
+        break;
+      case "Home":
+        next = "login";
+        break;
+      case "End":
+        next = "register";
+        break;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    changeMode(next);
+    focusTab(next);
   }
 
   return (
-    <>
-      <h1 className="text-3xl font-bold tracking-tight text-[#29231F]">
+    <div ref={panelRef} onKeyDown={handlePanelKeyDown}>
+      <h1 className="text-3xl font-bold tracking-tight text-foreground">
         {mode === "login" ? "Welcome back" : "Create an account"}
       </h1>
-      <p className="mt-2 text-sm leading-6 text-[#6B625B]">
+
+      <p className="mt-2 text-sm leading-6 text-text-secondary">
         {mode === "login"
           ? "Sign in to manage your profile and share appliance reviews."
           : "Join Smart Kitchen to share reviews and manage your profile."}
       </p>
 
-      <div className="my-6 grid grid-cols-2 gap-1 rounded-xl bg-[#FAF7EF] p-1">
+      <div
+        role="tablist"
+        aria-label="Account mode"
+        className="my-6 grid grid-cols-2 gap-1 rounded-xl bg-background p-1"
+      >
         {(["login", "register"] as const).map((tab) => (
           <button
             key={tab}
+            ref={tab === "login" ? loginTabRef : registerTabRef}
+            id={`auth-tab-${tab}`}
             type="button"
-            aria-pressed={mode === tab}
+            role="tab"
+            aria-selected={mode === tab}
+            aria-controls="auth-tab-panel"
+            aria-keyshortcuts={tab === "login" ? "Alt+1" : "Alt+2"}
+            tabIndex={mode === tab ? 0 : -1}
+            title={
+              tab === "login"
+                ? "Sign in (Alt + 1)"
+                : "Create account (Alt + 2)"
+            }
             onClick={() => changeMode(tab)}
-            className={`rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
+            onKeyDown={handleTabKeyDown}
+            className={`rounded-lg px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
               mode === tab
-                ? "bg-white text-[#C8431C] shadow-sm"
-                : "text-[#6B625B] hover:text-[#C8431C]"
+                ? "bg-surface text-brand shadow-sm"
+                : "text-text-secondary hover:text-brand"
             }`}
           >
             {tab === "login" ? "Sign in" : "Create account"}
@@ -346,17 +537,28 @@ useEffect(() => {
         ))}
       </div>
 
-      <GoogleButton onError={setGoogleError} />
-      <div className="mt-5">
-        <Notice error={googleError} />
+      <div
+        id="auth-tab-panel"
+        role="tabpanel"
+        aria-labelledby={`auth-tab-${mode}`}
+      >
+        <GoogleButton onError={setGoogleError} />
+
+        {googleError && (
+          <div className="mt-5">
+            <Notice error={googleError} />
+          </div>
+        )}
+
+        <div className="my-5 flex items-center gap-3 text-xs font-medium text-text-secondary">
+          <span className="h-px flex-1 bg-border" />
+          OR CONTINUE WITH EMAIL
+          <span className="h-px flex-1 bg-border" />
+        </div>
+
+        <AccountForm key={mode} mode={mode} />
       </div>
-      <div className="my-5 flex items-center gap-3 text-xs font-medium text-[#6B625B]">
-        <span className="h-px flex-1 bg-[#EDE5DA]" />
-        OR CONTINUE WITH EMAIL
-        <span className="h-px flex-1 bg-[#EDE5DA]" />
-      </div>
-      <AccountForm key={mode} mode={mode} />
-    </>
+    </div>
   );
 }
 
@@ -375,12 +577,18 @@ export function ForgotPasswordForm() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (pending) return;
+
     const data = new FormData(event.currentTarget);
+    const email = String(data.get("email") ?? "").trim();
+
     setPending(true);
     setMessage("");
     setError("");
+
     try {
-      const response = await accountsApi.forgotPassword(String(data.get("email")));
+      const response = await accountsApi.forgotPassword(email);
       setMessage(response.message);
     } catch (caught) {
       setError(errorMessage(caught, "Unable to request a reset."));
@@ -390,41 +598,75 @@ export function ForgotPasswordForm() {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4">
-      <Field label="Email" name="email" type="email" required autoComplete="email" />
+    <form onSubmit={submit} aria-busy={pending} className="space-y-4">
+      <Field
+        label="Email"
+        name="email"
+        type="email"
+        required
+        autoComplete="email"
+      />
+
       <Notice error={error} message={message} />
-      <button disabled={pending} className={buttonClass}>
+
+      <button type="submit" disabled={pending} className={buttonClass}>
         {pending ? "Sending..." : "Send reset link"}
       </button>
     </form>
   );
 }
 
-export function ResetPasswordForm({ uidb64, token }: { uidb64: string; token: string }) {
+export function ResetPasswordForm({
+  uidb64,
+  token,
+}: {
+  uidb64: string;
+  token: string;
+}) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [fieldError, setFieldError] = useState("");
+  const [fields, setFields] = useState<Errors>({});
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const password = String(data.get("new_password"));
-    const confirm = String(data.get("confirm_password"));
+
+    if (pending) return;
+
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const password = String(data.get("new_password") ?? "");
+    const confirm = String(data.get("confirm_password") ?? "");
+    const next: Errors = {};
+
     setMessage("");
     setError("");
-    setFieldError("");
-    if (password.length < 8 || password !== confirm) {
-      setFieldError("Use at least 8 characters and make sure passwords match.");
+
+    if (password.length < 8) {
+      next.new_password = "Use at least 8 characters.";
+    }
+
+    if (!confirm || password !== confirm) {
+      next.confirm_password = "Passwords must match.";
+    }
+
+    setFields(next);
+
+    if (Object.keys(next).length) {
+      focusFirstError(form, next);
       return;
     }
+
     setPending(true);
+
     try {
       const response = await accountsApi.resetPassword(uidb64, token, {
         new_password: password,
         confirm_password: confirm,
       });
+
       setMessage(response.message);
+      form.reset();
     } catch (caught) {
       setError(errorMessage(caught, "Unable to reset password."));
     } finally {
@@ -433,11 +675,31 @@ export function ResetPasswordForm({ uidb64, token }: { uidb64: string; token: st
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4">
-      <Field label="New password" name="new_password" password required autoComplete="new-password" />
-      <Field label="Confirm password" name="confirm_password" password required autoComplete="new-password" error={fieldError} />
+    <form
+      noValidate
+      onSubmit={submit}
+      aria-busy={pending}
+      className="space-y-4"
+    >
+      <Field
+        label="New password"
+        name="new_password"
+        password
+        autoComplete="new-password"
+        error={fields.new_password}
+      />
+
+      <Field
+        label="Confirm password"
+        name="confirm_password"
+        password
+        autoComplete="new-password"
+        error={fields.confirm_password}
+      />
+
       <Notice error={error} message={message} />
-      <button disabled={pending} className={buttonClass}>
+
+      <button type="submit" disabled={pending} className={buttonClass}>
         {pending ? "Resetting..." : "Reset password"}
       </button>
     </form>

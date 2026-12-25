@@ -30,6 +30,18 @@ type Suggestion = {
   slug: string;
 };
 
+const focusClass =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2";
+
+const dropdownClass =
+  "border border-border bg-surface shadow-[var(--shadow)]";
+
+const accountLinks = [
+  { label: "View Profile", href: "/profile" },
+  { label: "Edit Profile", href: "/profile?edit=true" },
+  { label: "Change Password", href: "/change-password" },
+];
+
 function SearchIcon() {
   return (
     <svg
@@ -133,12 +145,6 @@ function clearTimer(
   }
 }
 
-const accountLinks = [
-  { label: "View Profile", href: "/profile" },
-  { label: "Edit Profile", href: "/profile?edit=true" },
-  { label: "Change Password", href: "/forgot-password" },
-];
-
 export default function Header({ onAskKiko }: HeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -170,9 +176,17 @@ export default function Header({ onAskKiko }: HeaderProps) {
   const mobileCategoriesRef = useRef<HTMLDivElement>(null);
   const accountRef = useRef<HTMLDivElement>(null);
 
+  const desktopSearchInputRef = useRef<HTMLInputElement>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
-  const hamburgerRef = useRef<HTMLButtonElement>(null);
+  const categoriesButtonRef = useRef<HTMLButtonElement>(null);
+  const mobileCategoriesButtonRef = useRef<HTMLButtonElement>(null);
+
+  // Missing ref: fixes accountButtonRef is not defined.
   const accountButtonRef = useRef<HTMLButtonElement>(null);
+
+  const hamburgerRef = useRef<HTMLButtonElement>(null);
+  const logoutDialogRef = useRef<HTMLDialogElement>(null);
+
   const previousMobileMenu = useRef(false);
 
   const categoriesTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -184,7 +198,9 @@ export default function Header({ onAskKiko }: HeaderProps) {
   const mobileMenuFrame2 = useRef<number | null>(null);
 
   const displayName =
-    profile?.full_name?.trim() || profile?.email?.split("@")[0] || "My Account";
+    profile?.full_name?.trim() ||
+    profile?.email?.split("@")[0] ||
+    "My Account";
 
   function isActive(href: string) {
     if (href === "/") return pathname === "/";
@@ -192,7 +208,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
   }
 
   function navClass(href: string) {
-    return `flex h-11 items-center transition-colors duration-200 ${
+    return `flex h-11 items-center transition-colors duration-200 ${focusClass} ${
       isActive(href)
         ? "text-brand"
         : "text-foreground hover:text-brand"
@@ -337,14 +353,18 @@ export default function Header({ onAskKiko }: HeaderProps) {
     }
 
     if (!mobileMenu && previousMobileMenu.current) {
-      hamburgerRef.current?.focus();
+      if (window.matchMedia("(max-width: 1023px)").matches) {
+        hamburgerRef.current?.focus();
+      }
     }
 
     previousMobileMenu.current = mobileMenu;
   }, [mobileMenu]);
 
-  // APPLIANCES DROPDOWN
+  // ACCOUNT DROPDOWN
   function closeAccount() {
+    if (!accountOpen && !accountMounted) return;
+
     setAccountOpen(false);
     clearTimer(accountTimer);
 
@@ -367,6 +387,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
     closeSuggestions();
   }
 
+  // APPLIANCES DROPDOWN
   function closeCategories() {
     if (!showCategories && !categoriesMounted) return;
 
@@ -459,7 +480,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
     closeAccount();
   }
 
-  // OUTSIDE CLICK + ESCAPE
+  // OUTSIDE CLICK + KEYBOARD SHORTCUTS
   useEffect(() => {
     function handleOutsideClick(event: PointerEvent) {
       const target = event.target as Node;
@@ -483,19 +504,86 @@ export default function Header({ onAskKiko }: HeaderProps) {
       }
     }
 
-    function handleEscape(event: globalThis.KeyboardEvent) {
-      if (event.key === "Escape") {
-        if (accountOpen) accountButtonRef.current?.focus();
-        closeMenus();
+    function handleKeyboard(event: globalThis.KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing) return;
+
+      if (logoutDialogRef.current?.open) return;
+
+      // Ctrl + K / Cmd + K
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        event.key.toLowerCase() === "k"
+      ) {
+        event.preventDefault();
+
+        const desktop = window.matchMedia("(min-width: 1024px)").matches;
+
+        closeCategories();
+        closeAccount();
+
+        if (desktop) {
+          closeMobileMenu();
+          desktopSearchInputRef.current?.focus();
+          desktopSearchInputRef.current?.select();
+          openSuggestions();
+        } else if (mobileMenu) {
+          mobileSearchInputRef.current?.focus();
+          mobileSearchInputRef.current?.select();
+          openSuggestions();
+        } else {
+          openMobileMenu();
+        }
+
+        return;
+      }
+
+      // ESC: close the topmost open dropdown first
+      if (event.key !== "Escape") return;
+
+      if (showSuggestions && search.trim()) {
+        event.preventDefault();
+        closeSuggestions();
+        return;
+      }
+
+      if (showCategories) {
+        event.preventDefault();
+        closeCategories();
+
+        if (mobileMenu) {
+          mobileCategoriesButtonRef.current?.focus();
+        } else {
+          categoriesButtonRef.current?.focus();
+        }
+
+        return;
+      }
+
+      if (accountOpen) {
+        event.preventDefault();
+        closeAccount();
+        accountButtonRef.current?.focus();
+        return;
+      }
+
+      if (mobileMenu || mobileMenuMounted) {
+        event.preventDefault();
+        closeMobileMenu();
+        return;
+      }
+
+      if (showSuggestions) {
+        closeSuggestions();
       }
     }
 
     document.addEventListener("pointerdown", handleOutsideClick);
-    document.addEventListener("keydown", handleEscape);
+    document.addEventListener("keydown", handleKeyboard);
 
     return () => {
       document.removeEventListener("pointerdown", handleOutsideClick);
-      document.removeEventListener("keydown", handleEscape);
+      document.removeEventListener("keydown", handleKeyboard);
     };
   }, [
     mobileMenu,
@@ -505,6 +593,8 @@ export default function Header({ onAskKiko }: HeaderProps) {
     showSuggestions,
     suggestionsMounted,
     accountOpen,
+    accountMounted,
+    search,
   ]);
 
   function handleSearch(event: FormEvent<HTMLFormElement>) {
@@ -530,13 +620,26 @@ export default function Header({ onAskKiko }: HeaderProps) {
   }
 
   function handleSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (!search.trim() || !showSuggestions || suggestions.length === 0) {
-      if (event.key === "Escape") closeSuggestions();
+    if (event.nativeEvent.isComposing) return;
+
+    if (event.key === "Escape" && showSuggestions) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeSuggestions();
+      return;
+    }
+
+    if (
+      !search.trim() ||
+      !showSuggestions ||
+      suggestions.length === 0
+    ) {
       return;
     }
 
     if (event.key === "ArrowDown") {
       event.preventDefault();
+
       setActiveSuggestion((current) =>
         current < suggestions.length - 1 ? current + 1 : 0
       );
@@ -544,6 +647,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
 
     if (event.key === "ArrowUp") {
       event.preventDefault();
+
       setActiveSuggestion((current) =>
         current > 0 ? current - 1 : suggestions.length - 1
       );
@@ -557,8 +661,6 @@ export default function Header({ onAskKiko }: HeaderProps) {
       event.preventDefault();
       selectSuggestion(suggestions[activeSuggestion].name);
     }
-
-    if (event.key === "Escape") closeSuggestions();
   }
 
   function openKiko() {
@@ -569,9 +671,18 @@ export default function Header({ onAskKiko }: HeaderProps) {
 
   function handleLogout() {
     closeMenus();
+    logoutDialogRef.current?.showModal();
+  }
+
+  function confirmLogout() {
+    logoutDialogRef.current?.close();
+
     logoutLocal();
     setProfile(null);
-    router.push("/");
+
+    window.dispatchEvent(new Event("ska-auth-changed"));
+
+    router.push("/login");
     router.refresh();
   }
 
@@ -580,13 +691,13 @@ export default function Header({ onAskKiko }: HeaderProps) {
     return (
       <>
         {searchLoading ? (
-          <div className="px-4 py-6 text-center">
+          <div className="px-4 py-6 text-center" role="status">
             <p className="text-[13px] font-medium text-text-secondary">
               Searching...
             </p>
           </div>
         ) : searchError ? (
-          <div className="px-4 py-6 text-center">
+          <div className="px-4 py-6 text-center" role="status">
             <p className="text-[13px] font-bold text-foreground">
               Search unavailable
             </p>
@@ -606,6 +717,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
                 id={`${listId}-option-${index}`}
                 type="button"
                 role="option"
+                tabIndex={-1}
                 aria-selected={activeSuggestion === index}
                 onMouseEnter={() => setActiveSuggestion(index)}
                 onClick={() => selectSuggestion(product.name)}
@@ -623,7 +735,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
             ))}
           </>
         ) : (
-          <div className="px-4 py-6 text-center">
+          <div className="px-4 py-6 text-center" role="status">
             <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center bg-background text-brand">
               <SearchIcon />
             </div>
@@ -649,7 +761,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
                 closeMenus();
                 router.push(`/search?q=${encodeURIComponent(query)}`);
               }}
-              className="cursor-pointer text-[12px] font-bold text-brand transition-colors hover:text-foreground"
+              className={`cursor-pointer text-[12px] font-bold text-brand transition-colors hover:text-foreground ${focusClass}`}
             >
               Search all results →
             </button>
@@ -660,15 +772,14 @@ export default function Header({ onAskKiko }: HeaderProps) {
   }
 
   return (
-    <header className="sticky top-0 z-50 border-b border-foreground/10 bg-background">
+    <header className="sticky top-0 z-50 border-b border-border bg-background">
       <div className="mx-auto flex min-h-[82px] max-w-[1440px] items-center justify-between gap-6 px-5 lg:px-10">
-
         {/* LOGO */}
         <Link
           href="/"
           onClick={closeMenus}
           aria-label="Smart Kitchen Appliances - Home"
-          className="shrink-0"
+          className={`shrink-0 ${focusClass}`}
         >
           <div className="text-[19px] font-extrabold leading-tight tracking-[-0.8px] text-foreground sm:text-[21px]">
             SMART<span className="text-brand">KITCHEN</span>
@@ -696,12 +807,13 @@ export default function Header({ onAskKiko }: HeaderProps) {
             {/* DESKTOP APPLIANCES */}
             <div ref={categoriesRef} className="relative flex h-11 items-center">
               <button
+                ref={categoriesButtonRef}
                 type="button"
                 onClick={() => {
                   toggleCategories();
                   closeSuggestions();
                 }}
-                className={`flex h-11 items-center gap-2 transition-colors duration-200 ${
+                className={`flex h-11 items-center gap-2 transition-colors duration-200 ${focusClass} ${
                   showCategories || isActive("/appliances")
                     ? "text-brand"
                     : "text-foreground hover:text-brand"
@@ -716,14 +828,16 @@ export default function Header({ onAskKiko }: HeaderProps) {
               {categoriesMounted && (
                 <div
                   id="appliances-dropdown"
-                  className={`absolute left-0 top-full z-50 w-[260px] border border-border bg-surface py-2 shadow-[0_12px_35px_rgba(0,0,0,0.12)] ${
+                  inert={!showCategories}
+                  aria-hidden={!showCategories}
+                  className={`absolute left-0 top-full z-50 w-[260px] py-2 ${dropdownClass} ${
                     showCategories ? "header-pop-in" : "header-pop-out"
                   }`}
                 >
                   <Link
                     href="/appliances"
                     onClick={closeMenus}
-                    className="flex items-center justify-between px-5 py-3 text-[13px] font-bold text-foreground transition-all duration-200 hover:translate-x-1 hover:bg-background hover:text-brand"
+                    className={`flex items-center justify-between px-5 py-3 text-[13px] font-bold text-foreground transition-all duration-200 hover:translate-x-1 hover:bg-background hover:text-brand ${focusClass}`}
                   >
                     All Appliances <span aria-hidden="true">→</span>
                   </Link>
@@ -735,7 +849,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
                       key={category.slug}
                       href={`/appliances/category/${category.slug}`}
                       onClick={closeMenus}
-                      className={`block px-5 py-2.5 text-[13px] font-medium transition-all duration-200 hover:translate-x-1 hover:bg-background hover:text-brand ${
+                      className={`block px-5 py-2.5 text-[13px] font-medium transition-all duration-200 hover:translate-x-1 hover:bg-background hover:text-brand ${focusClass} ${
                         pathname === `/appliances/category/${category.slug}`
                           ? "text-brand"
                           : "text-text-secondary"
@@ -778,11 +892,13 @@ export default function Header({ onAskKiko }: HeaderProps) {
             <form
               onSubmit={handleSearch}
               role="search"
-              className="flex h-11 w-full border border-foreground/15 bg-surface transition-colors focus-within:border-brand"
+              className="flex h-11 w-full border border-border bg-surface transition-colors focus-within:border-brand"
             >
               <input
+                ref={desktopSearchInputRef}
                 type="text"
                 name="q"
+                role="combobox"
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
@@ -794,15 +910,17 @@ export default function Header({ onAskKiko }: HeaderProps) {
                   openSuggestions();
                   closeCategories();
                 }}
+                onClick={openSuggestions}
                 onKeyDown={handleSearchKeyDown}
                 placeholder="Search appliances..."
                 autoComplete="off"
                 aria-label="Search kitchen appliances"
+                aria-keyshortcuts="Control+K Meta+K"
                 aria-autocomplete="list"
                 aria-controls="desktop-search-suggestions"
                 aria-expanded={showSuggestions && !!search.trim()}
                 aria-activedescendant={
-                  activeSuggestion >= 0
+                  showSuggestions && activeSuggestion >= 0
                     ? `desktop-search-suggestions-option-${activeSuggestion}`
                     : undefined
                 }
@@ -812,9 +930,12 @@ export default function Header({ onAskKiko }: HeaderProps) {
               {search && (
                 <button
                   type="button"
-                  onClick={clearSearch}
+                  onClick={() => {
+                    clearSearch();
+                    desktopSearchInputRef.current?.focus();
+                  }}
                   aria-label="Clear search"
-                  className="flex w-9 shrink-0 cursor-pointer items-center justify-center text-text-muted transition-colors hover:text-brand"
+                  className={`flex w-9 shrink-0 items-center justify-center text-text-muted transition-colors hover:text-brand ${focusClass}`}
                 >
                   <ClearIcon />
                 </button>
@@ -823,7 +944,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
               <button
                 type="submit"
                 aria-label="Search appliances"
-                className="flex w-12 shrink-0 items-center justify-center border-l border-brand bg-brand text-white transition-colors duration-200 hover:bg-foreground"
+                className={`flex w-12 shrink-0 items-center justify-center border-l border-brand bg-brand text-surface transition-colors duration-200 hover:bg-foreground ${focusClass}`}
               >
                 <SearchIcon />
               </button>
@@ -832,7 +953,9 @@ export default function Header({ onAskKiko }: HeaderProps) {
             {suggestionsMounted && search.trim() && (
               <div
                 id="desktop-search-suggestions"
-                className={`absolute left-0 top-full z-50 mt-1 w-full border border-border bg-surface py-2 shadow-[0_12px_35px_rgba(0,0,0,0.12)] ${
+                inert={!showSuggestions}
+                aria-hidden={!showSuggestions}
+                className={`absolute left-0 top-full z-50 mt-1 w-full py-2 ${dropdownClass} ${
                   showSuggestions ? "header-pop-in" : "header-pop-out"
                 }`}
                 role="listbox"
@@ -849,7 +972,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
           <button
             type="button"
             onClick={openKiko}
-            className="whitespace-nowrap text-[13px] font-bold text-brand transition-colors hover:text-foreground"
+            className={`whitespace-nowrap text-[13px] font-bold text-brand transition-colors hover:text-brand-hover ${focusClass}`}
           >
             Ask KIKO <span aria-hidden="true">✦</span>
           </button>
@@ -862,19 +985,28 @@ export default function Header({ onAskKiko }: HeaderProps) {
                 onClick={toggleAccount}
                 aria-expanded={accountOpen}
                 aria-controls="desktop-account-dropdown"
-                className="flex items-center gap-2 text-foreground transition-colors hover:text-brand"
+                className={`flex items-center gap-2 text-foreground transition-colors hover:text-brand ${focusClass}`}
               >
                 <ProfileAvatar profile={profile} />
-                <span className="max-w-[130px] truncate text-[13px] font-semibold">
-                  {displayName}
+
+                <span className="flex min-w-0 flex-col items-start text-left">
+                  <span className="max-w-[150px] truncate text-[13px] font-semibold leading-tight">
+                    {displayName}
+                  </span>
+                  <span className="mt-1 max-w-[150px] truncate text-[11px] font-normal leading-tight text-text-secondary">
+                    {profile.email}
+                  </span>
                 </span>
+
                 <ChevronIcon open={accountOpen} />
               </button>
 
               {accountMounted && (
                 <div
                   id="desktop-account-dropdown"
-                  className={`absolute right-0 top-full z-50 mt-3 w-[240px] border border-border bg-surface py-2 shadow-[0_12px_35px_rgba(0,0,0,0.12)] ${
+                  inert={!accountOpen}
+                  aria-hidden={!accountOpen}
+                  className={`absolute right-0 top-full z-50 mt-3 w-[240px] py-2 ${dropdownClass} ${
                     accountOpen ? "header-pop-in" : "header-pop-out"
                   }`}
                 >
@@ -895,7 +1027,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
                       key={item.label}
                       href={item.href}
                       onClick={closeMenus}
-                      className="block px-5 py-2.5 text-[13px] font-medium text-text-secondary transition-all duration-200 hover:translate-x-1 hover:bg-background hover:text-brand"
+                      className={`block px-5 py-2.5 text-[13px] font-medium text-text-secondary transition-all duration-200 hover:translate-x-1 hover:bg-background hover:text-brand ${focusClass}`}
                     >
                       {item.label}
                     </Link>
@@ -906,7 +1038,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="block w-full px-5 py-3 text-left text-[13px] font-bold text-brand transition-all duration-200 hover:translate-x-1 hover:bg-background hover:text-foreground"
+                    className={`block w-full px-5 py-3 text-left text-[13px] font-bold text-brand transition-all duration-200 hover:translate-x-1 hover:bg-background hover:text-foreground ${focusClass}`}
                   >
                     Logout
                   </button>
@@ -917,14 +1049,14 @@ export default function Header({ onAskKiko }: HeaderProps) {
             <>
               <Link
                 href="/login"
-                className="text-[13px] font-semibold text-foreground transition-colors hover:text-brand"
+                className={`text-[13px] font-semibold text-foreground transition-colors hover:text-brand ${focusClass}`}
               >
                 Login
               </Link>
 
               <Link
                 href="/register"
-                className="whitespace-nowrap bg-foreground px-5 py-3 text-[12px] font-bold tracking-wide text-white transition-colors duration-200 hover:bg-brand"
+                className={`whitespace-nowrap bg-foreground px-5 py-3 text-[12px] font-bold tracking-wide text-surface transition-colors duration-200 hover:bg-brand ${focusClass}`}
               >
                 Register
               </Link>
@@ -944,7 +1076,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
             closeSuggestions();
             closeAccount();
           }}
-          className="flex h-10 w-10 cursor-pointer items-center justify-center text-2xl text-foreground lg:hidden"
+          className={`flex h-10 w-10 items-center justify-center text-2xl text-foreground lg:hidden ${focusClass}`}
           aria-label={mobileMenu ? "Close navigation menu" : "Open navigation menu"}
           aria-expanded={mobileMenu}
           aria-controls="mobile-navigation"
@@ -959,7 +1091,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
           id="mobile-navigation"
           aria-hidden={!mobileMenu}
           inert={!mobileMenu}
-          className={`fixed inset-x-0 bottom-0 top-[82px] z-40 overflow-y-auto border-t border-border bg-background px-6 pb-10 pt-6 shadow-lg transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none lg:hidden ${
+          className={`fixed inset-x-0 bottom-0 top-[82px] z-40 overflow-y-auto border-t border-border bg-background px-6 pb-10 pt-6 shadow-[var(--shadow)] transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none lg:hidden ${
             mobileMenu
               ? "translate-y-0 opacity-100"
               : "pointer-events-none -translate-y-5 opacity-0"
@@ -970,12 +1102,13 @@ export default function Header({ onAskKiko }: HeaderProps) {
             <form
               onSubmit={handleSearch}
               role="search"
-              className="flex h-12 border border-foreground/15 bg-surface"
+              className="flex h-12 border border-border bg-surface focus-within:border-brand"
             >
               <input
                 ref={mobileSearchInputRef}
                 type="text"
                 name="q"
+                role="combobox"
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
@@ -988,6 +1121,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
                   openSuggestions();
                   closeCategories();
                 }}
+                onClick={openSuggestions}
                 onKeyDown={handleSearchKeyDown}
                 placeholder="Search appliances..."
                 aria-label="Search kitchen appliances"
@@ -995,7 +1129,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
                 aria-controls="mobile-search-suggestions"
                 aria-expanded={showSuggestions && !!search.trim()}
                 aria-activedescendant={
-                  activeSuggestion >= 0
+                  showSuggestions && activeSuggestion >= 0
                     ? `mobile-search-suggestions-option-${activeSuggestion}`
                     : undefined
                 }
@@ -1006,9 +1140,12 @@ export default function Header({ onAskKiko }: HeaderProps) {
               {search && (
                 <button
                   type="button"
-                  onClick={clearSearch}
+                  onClick={() => {
+                    clearSearch();
+                    mobileSearchInputRef.current?.focus();
+                  }}
                   aria-label="Clear search"
-                  className="flex w-10 shrink-0 cursor-pointer items-center justify-center text-text-muted transition-colors hover:text-brand"
+                  className={`flex w-10 shrink-0 items-center justify-center text-text-muted transition-colors hover:text-brand ${focusClass}`}
                 >
                   <ClearIcon />
                 </button>
@@ -1017,7 +1154,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
               <button
                 type="submit"
                 aria-label="Search appliances"
-                className="flex w-12 shrink-0 items-center justify-center bg-brand text-white transition-colors hover:bg-foreground"
+                className={`flex w-12 shrink-0 items-center justify-center bg-brand text-surface transition-colors hover:bg-foreground ${focusClass}`}
               >
                 <SearchIcon />
               </button>
@@ -1026,7 +1163,9 @@ export default function Header({ onAskKiko }: HeaderProps) {
             {suggestionsMounted && search.trim() && (
               <div
                 id="mobile-search-suggestions"
-                className={`absolute left-0 right-0 top-full z-50 mt-1 border border-border bg-surface py-2 shadow-xl ${
+                inert={!showSuggestions}
+                aria-hidden={!showSuggestions}
+                className={`absolute left-0 right-0 top-full z-50 mt-1 py-2 ${dropdownClass} ${
                   showSuggestions ? "header-pop-in" : "header-pop-out"
                 }`}
                 role="listbox"
@@ -1043,7 +1182,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
               href="/"
               onClick={closeMenus}
               aria-current={isActive("/") ? "page" : undefined}
-              className={`border-b border-border py-4 text-[15px] font-semibold transition-colors hover:bg-surface-secondary hover:text-brand ${
+              className={`border-b border-border py-4 text-[15px] font-semibold transition-colors hover:bg-surface-secondary hover:text-brand ${focusClass} ${
                 isActive("/") ? "text-brand" : "text-foreground"
               }`}
             >
@@ -1053,6 +1192,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
             {/* MOBILE APPLIANCES */}
             <div ref={mobileCategoriesRef} className="w-full">
               <button
+                ref={mobileCategoriesButtonRef}
                 type="button"
                 onClick={() => {
                   toggleCategories();
@@ -1060,7 +1200,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
                 }}
                 aria-expanded={showCategories}
                 aria-controls="mobile-appliances-dropdown"
-                className={`flex w-full cursor-pointer items-center justify-between border-b border-border py-4 text-left text-[15px] font-semibold transition-colors hover:text-brand ${
+                className={`flex w-full items-center justify-between border-b border-border py-4 text-left text-[15px] font-semibold transition-colors hover:text-brand ${focusClass} ${
                   showCategories || isActive("/appliances")
                     ? "text-brand"
                     : "text-foreground"
@@ -1073,7 +1213,9 @@ export default function Header({ onAskKiko }: HeaderProps) {
               {categoriesMounted && (
                 <div
                   id="mobile-appliances-dropdown"
-                  className={`overflow-hidden bg-surface px-4 transition-all duration-300 ease-in-out ${
+                  inert={!showCategories}
+                  aria-hidden={!showCategories}
+                  className={`overflow-hidden bg-surface px-4 transition-all duration-300 ease-in-out motion-reduce:transition-none ${
                     showCategories
                       ? "max-h-[500px] opacity-100"
                       : "max-h-0 opacity-0"
@@ -1082,7 +1224,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
                   <Link
                     href="/appliances"
                     onClick={closeMenus}
-                    className="block border-b border-border py-3 text-sm font-bold text-brand transition-all hover:translate-x-1 hover:bg-background"
+                    className={`block border-b border-border py-3 text-sm font-bold text-brand transition-all hover:translate-x-1 hover:bg-background ${focusClass}`}
                   >
                     All Appliances
                   </Link>
@@ -1092,7 +1234,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
                       key={category.slug}
                       href={`/appliances/category/${category.slug}`}
                       onClick={closeMenus}
-                      className={`block border-b border-border py-3 text-sm font-medium transition-all duration-200 hover:translate-x-1 hover:bg-background hover:pl-3 hover:text-brand last:border-0 ${
+                      className={`block border-b border-border py-3 text-sm font-medium transition-all duration-200 hover:translate-x-1 hover:bg-background hover:pl-3 hover:text-brand last:border-0 ${focusClass} ${
                         pathname === `/appliances/category/${category.slug}`
                           ? "text-brand"
                           : "text-text-secondary"
@@ -1115,7 +1257,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
                 href={item.href}
                 onClick={closeMenus}
                 aria-current={isActive(item.href) ? "page" : undefined}
-                className={`border-b border-border py-4 text-[15px] font-semibold transition-colors hover:bg-surface-secondary hover:text-brand ${
+                className={`border-b border-border py-4 text-[15px] font-semibold transition-colors hover:bg-surface-secondary hover:text-brand ${focusClass} ${
                   isActive(item.href) ? "text-brand" : "text-foreground"
                 }`}
               >
@@ -1128,7 +1270,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
           <button
             type="button"
             onClick={openKiko}
-            className="mt-8 block w-full cursor-pointer bg-brand px-5 py-4 text-left text-sm font-bold text-white transition-colors hover:bg-foreground"
+            className={`mt-8 block w-full bg-brand px-5 py-4 text-left text-sm font-bold text-surface transition-colors hover:bg-foreground ${focusClass}`}
           >
             Ask KIKO ✦
           </button>
@@ -1159,7 +1301,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
                     key={item.label}
                     href={item.href}
                     onClick={closeMenus}
-                    className="flex items-center justify-between border-b border-border px-4 py-3 text-[13px] font-medium text-text-secondary transition-all duration-200 hover:bg-background hover:text-brand"
+                    className={`flex items-center justify-between border-b border-border px-4 py-3 text-[13px] font-medium text-text-secondary transition-all duration-200 hover:bg-background hover:text-brand ${focusClass}`}
                   >
                     {item.label}
                     <span aria-hidden="true">→</span>
@@ -1169,7 +1311,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="block w-full px-4 py-3 text-left text-[13px] font-bold text-brand transition-colors hover:bg-background hover:text-foreground"
+                  className={`block w-full px-4 py-3 text-left text-[13px] font-bold text-brand transition-colors hover:bg-background hover:text-foreground ${focusClass}`}
                 >
                   Logout
                 </button>
@@ -1179,7 +1321,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
                 <Link
                   href="/login"
                   onClick={closeMenus}
-                  className="border border-foreground px-5 py-3 text-center text-sm font-semibold text-foreground transition-colors hover:border-brand hover:text-brand"
+                  className={`border border-foreground px-5 py-3 text-center text-sm font-semibold text-foreground transition-colors hover:border-brand hover:text-brand ${focusClass}`}
                 >
                   Login
                 </Link>
@@ -1187,7 +1329,7 @@ export default function Header({ onAskKiko }: HeaderProps) {
                 <Link
                   href="/login?mode=register"
                   onClick={closeMenus}
-                  className="bg-foreground px-5 py-3 text-center text-sm font-semibold text-white transition-colors hover:bg-brand"
+                  className={`bg-foreground px-5 py-3 text-center text-sm font-semibold text-surface transition-colors hover:bg-brand ${focusClass}`}
                 >
                   Register
                 </Link>
@@ -1200,6 +1342,56 @@ export default function Header({ onAskKiko }: HeaderProps) {
           </p>
         </div>
       )}
+
+      {/* LOGOUT CONFIRMATION */}
+      <dialog
+        ref={logoutDialogRef}
+        aria-labelledby="header-logout-title"
+        className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-sm rounded-3xl border border-border bg-surface p-6 text-foreground shadow-xl backdrop:bg-black/45"
+      >
+        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand/10 text-brand">
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+          </svg>
+        </div>
+
+        <h2 id="header-logout-title" className="text-xl font-bold">
+          Sign out?
+        </h2>
+
+        <p className="mt-2 text-sm leading-relaxed text-text-secondary">
+          Are you sure you want to sign out of your account?
+        </p>
+
+        <div className="mt-6 flex gap-3">
+          <button
+            type="button"
+            autoFocus
+            onClick={() => logoutDialogRef.current?.close()}
+            className="flex-1 rounded-xl border border-border px-4 py-3 text-sm font-semibold"
+          >
+            Cancel
+          </button>
+
+          <button
+            type="button"
+            onClick={confirmLogout}
+            className="flex-1 rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-white"
+          >
+            Sign Out
+          </button>
+        </div>
+      </dialog>
     </header>
   );
 }
