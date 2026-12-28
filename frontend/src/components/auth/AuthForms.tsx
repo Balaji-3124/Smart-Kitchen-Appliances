@@ -4,7 +4,6 @@ import Script from "next/script";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  useCallback,
   useEffect,
   useId,
   useRef,
@@ -64,20 +63,13 @@ function errorMessage(caught: unknown, fallback: string) {
   return caught instanceof ApiError ? caught.message : fallback;
 }
 
-function focusFirstError(
-  form: HTMLFormElement,
-  errors: Errors
-) {
+function focusFirstError(form: HTMLFormElement, errors: Errors) {
   const firstName = Object.keys(errors)[0];
-
   if (!firstName) return;
 
   requestAnimationFrame(() => {
     const field = form.elements.namedItem(firstName);
-
-    if (field instanceof HTMLElement) {
-      field.focus();
-    }
+    if (field instanceof HTMLElement) field.focus();
   });
 }
 
@@ -172,7 +164,6 @@ function Notice({
           {error}
         </p>
       )}
-
       {message && (
         <p
           role="status"
@@ -198,7 +189,6 @@ function GoogleButton({
   useEffect(() => {
     const google = window.google?.accounts.id;
     const container = containerRef.current;
-
     if (!loaded || !google || !clientId || !container) return;
 
     google.initialize({
@@ -206,18 +196,15 @@ function GoogleButton({
       callback: async ({ credential }) => {
         try {
           await accountsApi.google({ credential });
-          router.push("/");
+          router.replace("/");
           router.refresh();
         } catch (caught) {
-          onError(
-            errorMessage(caught, "Google sign-in failed. Please try again.")
-          );
+          onError(errorMessage(caught, "Google sign-in failed. Please try again."));
         }
       },
     });
 
     container.replaceChildren();
-
     google.renderButton(container, {
       theme: "outline",
       size: "large",
@@ -225,6 +212,8 @@ function GoogleButton({
       shape: "rectangular",
       width: Math.min(container.clientWidth || 320, 400),
     });
+
+    return () => container.replaceChildren();
   }, [loaded, clientId, router, onError]);
 
   if (!clientId) {
@@ -241,29 +230,45 @@ function GoogleButton({
         src="https://accounts.google.com/gsi/client"
         strategy="afterInteractive"
         onReady={() => setLoaded(true)}
-        onError={() =>
-          onError("Unable to load Google sign-in. Please try again.")
-        }
+        onError={() => onError("Unable to load Google sign-in. Please try again.")}
       />
-
-      <div
-        ref={containerRef}
-        className="flex min-h-10 w-full justify-center"
-      />
+      <div ref={containerRef} className="flex min-h-10 w-full justify-center" />
     </>
   );
 }
 
 function AccountForm({ mode }: { mode: Mode }) {
   const router = useRouter();
+  const formRef = useRef<HTMLFormElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [fields, setFields] = useState<Errors>({});
+  const [formKey, setFormKey] = useState(0);
   const register = mode === "register";
+
+  useEffect(() => {
+    function clearForm() {
+      formRef.current?.reset();
+      setFields({});
+      setError("");
+      setPending(false);
+      setFormKey((key) => key + 1);
+    }
+
+    function handlePageShow(event: PageTransitionEvent) {
+      if (event.persisted) clearForm();
+    }
+
+    window.addEventListener("pagehide", clearForm);
+    window.addEventListener("pageshow", handlePageShow);
+    return () => {
+      window.removeEventListener("pagehide", clearForm);
+      window.removeEventListener("pageshow", handlePageShow);
+    };
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
     if (pending) return;
 
     const form = event.currentTarget;
@@ -274,9 +279,7 @@ function AccountForm({ mode }: { mode: Mode }) {
     const confirm = String(data.get("confirm_password") ?? "");
     const next: Errors = {};
 
-    if (register && !name) {
-      next.full_name = "Enter your full name.";
-    }
+    if (register && !name) next.full_name = "Enter your full name.";
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       next.email = "Enter a valid email address.";
@@ -301,7 +304,6 @@ function AccountForm({ mode }: { mode: Mode }) {
     }
 
     setPending(true);
-
     try {
       if (register) {
         await accountsApi.register({
@@ -312,18 +314,19 @@ function AccountForm({ mode }: { mode: Mode }) {
           subscribe_newsletter: data.get("newsletter") === "on",
         });
 
+        form.reset();
+        setFormKey((key) => key + 1);
         router.replace(`/verify-email?email=${encodeURIComponent(email)}`);
       } else {
         await accountsApi.login({ email, password });
-        router.push("/");
+        form.reset();
+        setFormKey((key) => key + 1);
+        router.replace("/");
         router.refresh();
       }
     } catch (caught) {
       setError(
-        errorMessage(
-          caught,
-          register ? "Unable to create account." : "Unable to sign in."
-        )
+        errorMessage(caught, register ? "Unable to create account." : "Unable to sign in.")
       );
     } finally {
       setPending(false);
@@ -332,6 +335,8 @@ function AccountForm({ mode }: { mode: Mode }) {
 
   return (
     <form
+      key={formKey}
+      ref={formRef}
       noValidate
       onSubmit={submit}
       aria-busy={pending}
@@ -351,7 +356,7 @@ function AccountForm({ mode }: { mode: Mode }) {
         label="Email address"
         name="email"
         type="email"
-        autoComplete="email"
+        autoComplete={register ? "email" : "username"}
         placeholder="you@example.com"
         error={fields.email}
       />
@@ -375,7 +380,6 @@ function AccountForm({ mode }: { mode: Mode }) {
             placeholder="Re-enter your password"
             error={fields.confirm_password}
           />
-
           <label className="flex items-start gap-3 text-sm text-text-secondary">
             <input
               name="newsletter"
@@ -397,12 +401,8 @@ function AccountForm({ mode }: { mode: Mode }) {
 
       <button type="submit" disabled={pending} className={buttonClass}>
         {pending
-          ? register
-            ? "Creating account..."
-            : "Signing in..."
-          : register
-            ? "Create account"
-            : "Sign in"}
+          ? register ? "Creating account..." : "Signing in..."
+          : register ? "Create account" : "Sign in"}
       </button>
     </form>
   );
@@ -411,66 +411,42 @@ function AccountForm({ mode }: { mode: Mode }) {
 export function AuthPanel() {
   const params = useSearchParams();
   const router = useRouter();
-  const panelRef = useRef<HTMLDivElement>(null);
   const loginTabRef = useRef<HTMLButtonElement>(null);
   const registerTabRef = useRef<HTMLButtonElement>(null);
-
   const mode: Mode = params.get("mode") === "register" ? "register" : "login";
   const [googleError, setGoogleError] = useState("");
 
-  const changeMode = useCallback(
-    (next: Mode) => {
-      setGoogleError("");
+  function changeMode(next: Mode) {
+    setGoogleError("");
+    if (next === mode) return;
 
-      if (next === mode) return;
+    const nextParams = new URLSearchParams(params.toString());
+    if (next === "register") nextParams.set("mode", "register");
+    else nextParams.delete("mode");
 
-      const nextParams = new URLSearchParams(params.toString());
-
-      if (next === "register") {
-        nextParams.set("mode", "register");
-      } else {
-        nextParams.delete("mode");
-      }
-
-      const query = nextParams.toString();
-
-      router.replace(query ? `/login?${query}` : "/login", {
-        scroll: false,
-      });
-    },
-    [mode, params, router]
-  );
+    const query = nextParams.toString();
+    router.replace(query ? `/login?${query}` : "/login", { scroll: false });
+  }
 
   function focusTab(next: Mode) {
-    const ref = next === "login" ? loginTabRef : registerTabRef;
-    ref.current?.focus();
+    (next === "login" ? loginTabRef : registerTabRef).current?.focus();
   }
 
   function handlePanelKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (
-      event.defaultPrevented ||
-      !event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
-      event.repeat
-    ) {
-      return;
-    }
+      event.defaultPrevented || !event.altKey || event.ctrlKey ||
+      event.metaKey || event.shiftKey || event.repeat
+    ) return;
 
     if (event.code !== "Digit1" && event.code !== "Digit2") return;
-
     event.preventDefault();
-
     const next: Mode = event.code === "Digit1" ? "login" : "register";
-
     changeMode(next);
     focusTab(next);
   }
 
   function handleTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
     let next: Mode;
-
     switch (event.key) {
       case "ArrowLeft":
       case "ArrowRight":
@@ -485,18 +461,16 @@ export function AuthPanel() {
       default:
         return;
     }
-
     event.preventDefault();
     changeMode(next);
     focusTab(next);
   }
 
   return (
-    <div ref={panelRef} onKeyDown={handlePanelKeyDown}>
+    <div onKeyDown={handlePanelKeyDown}>
       <h1 className="text-3xl font-bold tracking-tight text-foreground">
         {mode === "login" ? "Welcome back" : "Create an account"}
       </h1>
-
       <p className="mt-2 text-sm leading-6 text-text-secondary">
         {mode === "login"
           ? "Sign in to manage your profile and share appliance reviews."
@@ -519,11 +493,7 @@ export function AuthPanel() {
             aria-controls="auth-tab-panel"
             aria-keyshortcuts={tab === "login" ? "Alt+1" : "Alt+2"}
             tabIndex={mode === tab ? 0 : -1}
-            title={
-              tab === "login"
-                ? "Sign in (Alt + 1)"
-                : "Create account (Alt + 2)"
-            }
+            title={tab === "login" ? "Sign in (Alt + 1)" : "Create account (Alt + 2)"}
             onClick={() => changeMode(tab)}
             onKeyDown={handleTabKeyDown}
             className={`rounded-lg px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
@@ -543,19 +513,16 @@ export function AuthPanel() {
         aria-labelledby={`auth-tab-${mode}`}
       >
         <GoogleButton onError={setGoogleError} />
-
         {googleError && (
           <div className="mt-5">
             <Notice error={googleError} />
           </div>
         )}
-
         <div className="my-5 flex items-center gap-3 text-xs font-medium text-text-secondary">
           <span className="h-px flex-1 bg-border" />
           OR CONTINUE WITH EMAIL
           <span className="h-px flex-1 bg-border" />
         </div>
-
         <AccountForm key={mode} mode={mode} />
       </div>
     </div>
@@ -577,12 +544,11 @@ export function ForgotPasswordForm() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
     if (pending) return;
 
-    const data = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
     const email = String(data.get("email") ?? "").trim();
-
     setPending(true);
     setMessage("");
     setError("");
@@ -606,9 +572,7 @@ export function ForgotPasswordForm() {
         required
         autoComplete="email"
       />
-
       <Notice error={error} message={message} />
-
       <button type="submit" disabled={pending} className={buttonClass}>
         {pending ? "Sending..." : "Send reset link"}
       </button>
@@ -630,8 +594,7 @@ export function ResetPasswordForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    if (pending) return;
+    if (pending || message) return;
 
     const form = event.currentTarget;
     const data = new FormData(form);
@@ -639,39 +602,41 @@ export function ResetPasswordForm({
     const confirm = String(data.get("confirm_password") ?? "");
     const next: Errors = {};
 
-    setMessage("");
     setError("");
-
-    if (password.length < 8) {
-      next.new_password = "Use at least 8 characters.";
-    }
-
+    if (password.length < 8) next.new_password = "Use at least 8 characters.";
     if (!confirm || password !== confirm) {
       next.confirm_password = "Passwords must match.";
     }
-
     setFields(next);
-
     if (Object.keys(next).length) {
       focusFirstError(form, next);
       return;
     }
 
     setPending(true);
-
     try {
       const response = await accountsApi.resetPassword(uidb64, token, {
         new_password: password,
         confirm_password: confirm,
       });
-
-      setMessage(response.message);
       form.reset();
+      setMessage(response.message || "Password reset successfully.");
     } catch (caught) {
       setError(errorMessage(caught, "Unable to reset password."));
     } finally {
       setPending(false);
     }
+  }
+
+  if (message) {
+    return (
+      <div className="space-y-4">
+        <Notice message={message} />
+        <Link href="/login" className={`block text-center ${buttonClass}`}>
+          Back to login
+        </Link>
+      </div>
+    );
   }
 
   return (
@@ -688,7 +653,6 @@ export function ResetPasswordForm({
         autoComplete="new-password"
         error={fields.new_password}
       />
-
       <Field
         label="Confirm password"
         name="confirm_password"
@@ -696,9 +660,7 @@ export function ResetPasswordForm({
         autoComplete="new-password"
         error={fields.confirm_password}
       />
-
-      <Notice error={error} message={message} />
-
+      <Notice error={error} />
       <button type="submit" disabled={pending} className={buttonClass}>
         {pending ? "Resetting..." : "Reset password"}
       </button>

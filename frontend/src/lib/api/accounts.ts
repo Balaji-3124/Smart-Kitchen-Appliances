@@ -72,6 +72,20 @@ export const accountsApi = {
       auth: true,
       cache: "no-store",
     }),
+      changePassword: (body: {
+    current_password: string;
+    new_password: string;
+    confirm_password: string;
+  }) =>
+    apiRequest<{ message: string }>(
+      endpoints.accounts.changePassword,
+      {
+        method: "POST",
+        body,
+        auth: true,
+        cache: "no-store",
+      }
+    ),
 
   forgotPassword: (email: string) =>
     apiRequest<{ message: string; retry_after: number }>(

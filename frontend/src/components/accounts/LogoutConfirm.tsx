@@ -8,14 +8,12 @@ export default function LogoutConfirm() {
   const dialog = useRef<HTMLDialogElement>(null);
   const router = useRouter();
 
-  function logout() {
-    dialog.current?.close();
-    logoutLocal();
-    window.dispatchEvent(new Event("ska-auth-changed"));
-    router.push("/login");
-    router.refresh();
-  }
-
+function logout() {
+  dialog.current?.close();
+  logoutLocal();
+  router.push("/login");
+  router.refresh();
+}
   return (
     <>
       <button

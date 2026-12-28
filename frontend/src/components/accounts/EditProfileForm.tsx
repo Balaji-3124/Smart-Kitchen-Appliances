@@ -166,6 +166,10 @@ export default function EditProfileForm({
     }
     setError("");
     setSaving(true);
+    if (phone && !/^[0-9]{10}$/.test(phone)) {
+      setError("Enter exactly 10 digits for your phone number.");
+      return;
+    }
     const data = new FormData();
     data.set("first_name", firstName.trim());
     data.set("last_name", lastName.trim());
